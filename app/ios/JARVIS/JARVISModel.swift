@@ -1,0 +1,517 @@
+import AVFoundation
+import Combine
+import Foundation
+import Speech
+import piper_player
+import WhisperKit
+
+enum OrbMode: Equatable {
+    case ready, listening, thinking, speaking
+}
+
+struct ChatMessage: Identifiable {
+    let id = UUID()
+    let text: String
+    let isUser: Bool
+}
+
+@MainActor
+final class JARVISModel: ObservableObject {
+    @Published var serverAddress = UserDefaults.standard.string(forKey: "jarvis.serverAddress") ?? ""
+    @Published var isConnected = false
+    @Published var orbMode: OrbMode = .ready
+    @Published var settingsStatus = "Voice models load automatically when JARVIS connects."
+    @Published var alertMessage: String?
+    @Published var draftMessage = ""
+    @Published var messages: [ChatMessage] = []
+    @Published var voiceSetupInProgress = false
+    @Published var isBusy = false
+    @Published var whisperReady = false
+    @Published var piperReady = false
+
+    private var whisper: WhisperKit?
+    private var piper: PiperPlayer?
+    private var recorder: AVAudioRecorder?
+    private var silenceMonitorTask: Task<Void, Never>?
+    private var lastDetectedSpeechAt: Date?
+    private var wakeWordRecognizer: SFSpeechRecognizer?
+    private var wakeWordAudioEngine: AVAudioEngine?
+    private var wakeWordRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var wakeWordTask: SFSpeechRecognitionTask?
+    private var wakeWordRotationTask: Task<Void, Never>?
+    private var isWakeWordListening = false
+    private let audioSessionQueue = DispatchQueue(label: "com.personal.jarvis.audio-session")
+
+    func autoConnectIfSaved() async {
+        guard !serverAddress.isEmpty else {
+            await prepareWhisperOnLaunch()
+            return
+        }
+        await connect()
+        if isConnected {
+            await prepareVoiceModels()
+        } else if !whisperReady {
+            await prepareWhisperOnLaunch()
+        }
+    }
+
+    func startWakeWordListeningIfReady() async {
+        guard isConnected, whisperReady, piperReady, orbMode == .ready, !isWakeWordListening else { return }
+        guard await microphonePermissionGranted() else {
+            alertMessage = "Allow microphone access in iPhone Settings so JARVIS can hear the Hey JARVIS wake word."
+            return
+        }
+        guard await speechRecognitionPermissionGranted() else {
+            alertMessage = "Allow Speech Recognition in iPhone Settings so JARVIS can detect its wake word on this iPhone."
+            return
+        }
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), recognizer.isAvailable else {
+            alertMessage = "The on-device English wake-word recognizer is unavailable on this iPhone."
+            return
+        }
+        guard recognizer.supportsOnDeviceRecognition else {
+            alertMessage = "This iPhone cannot detect the wake word offline, so JARVIS did not start wake listening."
+            return
+        }
+
+        do {
+            try await activateAudioSession()
+
+            let engine = AVAudioEngine()
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            guard format.channelCount > 0 else { throw JARVISError.server("The iPhone microphone is unavailable.") }
+
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            request.requiresOnDeviceRecognition = true
+            request.contextualStrings = ["Hey JARVIS", "JARVIS"]
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                request.append(buffer)
+            }
+
+            wakeWordRecognizer = recognizer
+            wakeWordAudioEngine = engine
+            wakeWordRequest = request
+            isWakeWordListening = true
+            wakeWordTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                let text = result?.bestTranscription.formattedString ?? ""
+                let shouldRestart = error != nil || (result?.isFinal ?? false)
+                Task { @MainActor [weak self] in
+                    guard let self, self.isWakeWordListening else { return }
+                    if Self.containsWakeWord(text) {
+                        self.orbMode = .listening
+                        self.stopWakeWordListening()
+                        await self.startListening()
+                    } else if shouldRestart {
+                        self.restartWakeWordListenerSoon()
+                    }
+                }
+            }
+
+            try await startAudioEngine(engine)
+            settingsStatus = "Listening for Hey JARVIS on this iPhone. Wake-word audio stays on the device."
+            wakeWordRotationTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 50_000_000_000)
+                guard !Task.isCancelled, let self, self.isWakeWordListening else { return }
+                self.stopWakeWordListening()
+                await self.startWakeWordListeningIfReady()
+            }
+        } catch {
+            stopWakeWordListening()
+            settingsStatus = "Wake-word listening could not start: \(error.localizedDescription)"
+        }
+    }
+
+    private func restartWakeWordListenerSoon() {
+        guard isWakeWordListening else { return }
+        stopWakeWordListening()
+        wakeWordRotationTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.startWakeWordListeningIfReady()
+        }
+    }
+
+    func pauseWakeWordListening() {
+        stopWakeWordListening()
+    }
+
+    private func stopWakeWordListening() {
+        isWakeWordListening = false
+        wakeWordRotationTask?.cancel()
+        wakeWordRotationTask = nil
+        let engine = wakeWordAudioEngine
+        let request = wakeWordRequest
+        let task = wakeWordTask
+        wakeWordAudioEngine = nil
+        wakeWordRequest = nil
+        wakeWordTask = nil
+        wakeWordRecognizer = nil
+        audioSessionQueue.async {
+            if let engine {
+                engine.inputNode.removeTap(onBus: 0)
+                engine.stop()
+            }
+            request?.endAudio()
+            task?.cancel()
+        }
+    }
+
+    private func startAudioEngine(_ engine: AVAudioEngine) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            audioSessionQueue.async {
+                do {
+                    try engine.start()
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func activateAudioSession() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            audioSessionQueue.async {
+                do {
+                    let session = AVAudioSession.sharedInstance()
+                    try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+                    try session.setActive(true)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func microphonePermissionGranted() async -> Bool {
+        await withCheckedContinuation { continuation in
+            AVAudioApplication.requestRecordPermission { continuation.resume(returning: $0) }
+        }
+    }
+
+    private func speechRecognitionPermissionGranted() async -> Bool {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized:
+            return true
+        case .notDetermined:
+            return await withCheckedContinuation { continuation in
+                SFSpeechRecognizer.requestAuthorization { status in
+                    continuation.resume(returning: status == .authorized)
+                }
+            }
+        default:
+            return false
+        }
+    }
+
+    private static func containsWakeWord(_ text: String) -> Bool {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.contains("jarvis")
+    }
+
+    private func prepareWhisperOnLaunch() async {
+        guard !whisperReady, !voiceSetupInProgress else { return }
+        voiceSetupInProgress = true
+        settingsStatus = "Preparing Whisper on this iPhone…"
+        defer { voiceSetupInProgress = false }
+        do {
+            if whisper == nil {
+                whisper = try await WhisperKit(WhisperKitConfig(model: "base.en"))
+            }
+            whisperReady = true
+            if isConnected {
+                settingsStatus = "Whisper is ready on this iPhone."
+            } else {
+                settingsStatus = "Whisper is ready. Connect to JARVIS in Settings to load Piper Alan."
+            }
+        } catch {
+            settingsStatus = "Whisper setup failed: \(error.localizedDescription)"
+        }
+    }
+
+    func restoreCachedPiperIfPresent() async {
+        guard piper == nil, let files = Self.cachedPiperVoiceFiles else { return }
+        do {
+            let params = PiperPlayer.Params(modelPath: files.model.path, configPath: files.config.path, espeakNGData: "")
+            piper = try PiperPlayer(params: params)
+            piperReady = true
+            settingsStatus = "Piper Alan loaded from saved files on this iPhone."
+        } catch {
+            piperReady = false
+            settingsStatus = "Saved Piper files could not be opened: \(error.localizedDescription)"
+        }
+    }
+
+    var orbAccessibilityLabel: String {
+        switch orbMode {
+        case .ready: "JARVIS ready. Say Hey JARVIS to speak."
+        case .listening: "JARVIS listening. Tap to finish."
+        case .thinking: "JARVIS processing."
+        case .speaking: "JARVIS speaking. Tap to stop."
+        }
+    }
+
+    func connect() async {
+        guard let base = normalizedBaseURL else {
+            settingsStatus = "Enter your Mac’s HTTPS Tailscale address."
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            var request = URLRequest(url: base.appending(path: "auth-check"))
+            request.timeoutInterval = 10
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw JARVISError.server("The JARVIS API is not reachable at that address.")
+            }
+            guard http.statusCode == 200 else {
+                if http.statusCode == 401 {
+                    throw JARVISError.server("Tailscale did not authorize this device. Confirm both devices are signed into your tailnet.")
+                }
+                throw JARVISError.server("The JARVIS API could not verify the connection (\(http.statusCode)).")
+            }
+            _ = data
+            UserDefaults.standard.set(base.absoluteString, forKey: "jarvis.serverAddress")
+            isConnected = true
+            settingsStatus = "Connected securely through Tailscale. Whisper and Piper run on this iPhone."
+        } catch {
+            isConnected = false
+            settingsStatus = error.localizedDescription
+        }
+    }
+
+    func prepareVoiceModels() async {
+        guard isConnected else { settingsStatus = "Connect to JARVIS first."; return }
+        guard !voiceSetupInProgress else { return }
+        guard let base = normalizedBaseURL else { return }
+        voiceSetupInProgress = true
+        settingsStatus = "Preparing Whisper on this iPhone…"
+        defer { voiceSetupInProgress = false }
+        do {
+            if whisper == nil {
+                // English base model keeps the first download smaller and recognition responsive.
+                whisper = try await WhisperKit(WhisperKitConfig(model: "base.en"))
+            }
+            whisperReady = true
+            settingsStatus = Self.cachedPiperVoiceFiles == nil
+                ? "Downloading Piper Alan to this iPhone…"
+                : "Loading Piper Alan from saved files on this iPhone…"
+            let files = try await Self.downloadPiperVoice(from: base)
+            if piper == nil {
+                let params = PiperPlayer.Params(modelPath: files.model.path, configPath: files.config.path, espeakNGData: "")
+                piper = try PiperPlayer(params: params)
+            }
+            piperReady = true
+            settingsStatus = "Whisper and Piper Alan are ready on this iPhone."
+        } catch {
+            settingsStatus = "Voice setup failed: \(error.localizedDescription)"
+        }
+    }
+
+    func orbTapped() {
+        switch orbMode {
+        case .ready:
+            guard isConnected else { alertMessage = "Open Settings and connect JARVIS first."; return }
+            Task { await startListening() }
+        case .listening:
+            Task { await finishListening() }
+        case .speaking:
+            Task {
+                await piper?.stopAndCancel()
+                orbMode = .ready
+                await startWakeWordListeningIfReady()
+            }
+        case .thinking:
+            break
+        }
+    }
+
+    func sendDraft() async {
+        let text = draftMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        draftMessage = ""
+        await send(text)
+    }
+
+    private func send(_ text: String) async {
+        guard let base = normalizedBaseURL, isConnected, !isBusy else { return }
+        messages.append(ChatMessage(text: text, isUser: true))
+        orbMode = .thinking
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            var request = URLRequest(url: base.appending(path: "chat"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 120
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(ChatRequest(message: text))
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw JARVISError.server("Invalid response from JARVIS.") }
+            guard http.statusCode == 200 else {
+                if http.statusCode == 401 {
+                    isConnected = false
+                    throw JARVISError.server("Tailscale could not verify this iPhone. Check that both devices are connected to your tailnet.")
+                }
+                throw JARVISError.server("JARVIS returned an error (\(http.statusCode)).")
+            }
+            let result = try JSONDecoder().decode(ChatResponse.self, from: data)
+            messages.append(ChatMessage(text: result.response, isUser: false))
+            await speak(result.response)
+        } catch {
+            messages.append(ChatMessage(text: error.localizedDescription, isUser: false))
+            orbMode = .ready
+            await startWakeWordListeningIfReady()
+        }
+    }
+
+    private func startListening() async {
+        orbMode = .listening
+        stopWakeWordListening()
+        guard whisperReady else {
+            orbMode = .ready
+            alertMessage = "Open Settings and prepare the on-device voice models first."
+            await startWakeWordListeningIfReady()
+            return
+        }
+        let allowed = await microphonePermissionGranted()
+        guard allowed else {
+            orbMode = .ready
+            alertMessage = "Allow microphone access in iPhone Settings to speak to JARVIS."
+            await startWakeWordListeningIfReady()
+            return
+        }
+        do {
+            try await activateAudioSession()
+            let audioURL = FileManager.default.temporaryDirectory.appending(path: "jarvis-\(UUID().uuidString).m4a")
+            let audioRecorder = try AVAudioRecorder(url: audioURL, settings: [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue])
+            audioRecorder.isMeteringEnabled = true
+            guard audioRecorder.record() else { throw JARVISError.server("The microphone recorder could not start.") }
+            recorder = audioRecorder
+            startSilenceMonitor()
+        } catch {
+            orbMode = .ready
+            alertMessage = "Could not start the microphone: \(error.localizedDescription)"
+            await startWakeWordListeningIfReady()
+        }
+    }
+
+    private func startSilenceMonitor() {
+        silenceMonitorTask?.cancel()
+        lastDetectedSpeechAt = nil
+        silenceMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard !Task.isCancelled, let self,
+                      self.orbMode == .listening,
+                      let recorder = self.recorder else { return }
+                recorder.updateMeters()
+                if recorder.averagePower(forChannel: 0) > -45 {
+                    self.lastDetectedSpeechAt = Date()
+                } else if let lastSpeech = self.lastDetectedSpeechAt,
+                          Date().timeIntervalSince(lastSpeech) >= 1 {
+                    self.silenceMonitorTask = nil
+                    await self.finishListening()
+                    return
+                }
+            }
+        }
+    }
+
+    private func finishListening() async {
+        silenceMonitorTask?.cancel()
+        silenceMonitorTask = nil
+        lastDetectedSpeechAt = nil
+        guard let recorder else { return }
+        recorder.stop()
+        self.recorder = nil
+        let audioURL = recorder.url
+        orbMode = .thinking
+        isBusy = true
+        defer { isBusy = false; try? FileManager.default.removeItem(at: audioURL) }
+        do {
+            let result = try await whisper?.transcribe(audioPath: audioURL.path) ?? []
+            let text = result.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { throw JARVISError.server("I couldn’t make out any speech. Tap the orb and try again.") }
+            isBusy = false
+            await send(text)
+        } catch {
+            orbMode = .ready
+            alertMessage = error.localizedDescription
+            await startWakeWordListeningIfReady()
+        }
+    }
+
+    private func speak(_ text: String) async {
+        guard piperReady, let piper else {
+            orbMode = .ready
+            await startWakeWordListeningIfReady()
+            return
+        }
+        do {
+            orbMode = .speaking
+            try await piper.play(text: text)
+        } catch {
+            alertMessage = "Piper playback failed: \(error.localizedDescription)"
+        }
+        orbMode = .ready
+        await startWakeWordListeningIfReady()
+    }
+
+    private var normalizedBaseURL: URL? {
+        let raw = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: raw), url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    private static var piperVoiceDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: "Piper", directoryHint: .isDirectory)
+    }
+
+    private static var cachedPiperVoiceFiles: (model: URL, config: URL)? {
+        let model = piperVoiceDirectory.appending(path: "en_GB-alan-medium.onnx")
+        let config = piperVoiceDirectory.appending(path: "en_GB-alan-medium.onnx.json")
+        guard FileManager.default.fileExists(atPath: model.path),
+              FileManager.default.fileExists(atPath: config.path) else { return nil }
+        return (model, config)
+    }
+
+    private static func downloadPiperVoice(from base: URL) async throws -> (model: URL, config: URL) {
+        let directory = piperVoiceDirectory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let model = directory.appending(path: "en_GB-alan-medium.onnx")
+        let sourceConfig = directory.appending(path: "en_GB-alan-medium.source.json")
+        let config = directory.appending(path: "en_GB-alan-medium.onnx.json")
+        if !FileManager.default.fileExists(atPath: model.path) {
+            try await download(base.appending(path: "piper-models/en_GB-alan-medium.onnx"), to: model)
+        }
+        if !FileManager.default.fileExists(atPath: config.path) {
+            try await download(base.appending(path: "piper-models/en_GB-alan-medium.onnx.json"), to: sourceConfig)
+            let data = try Data(contentsOf: sourceConfig)
+            guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw JARVISError.server("Piper voice settings are invalid.") }
+            var inference = object["inference"] as? [String: Any] ?? [:]
+            inference["length_scale"] = 0.68
+            object["inference"] = inference
+            try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]).write(to: config, options: .atomic)
+        }
+        return (model, config)
+    }
+
+    private static func download(_ url: URL, to destination: URL) async throws {
+        let (temporary, response) = try await URLSession.shared.download(from: url)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw JARVISError.server("Could not download Piper voice files from the JARVIS API.") }
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: temporary, to: destination)
+    }
+}
+
+private struct ChatRequest: Encodable { let message: String }
+private struct ChatResponse: Decodable { let response: String }
+private enum JARVISError: LocalizedError {
+    case server(String)
+    var errorDescription: String? { if case let .server(message) = self { return message }; return nil }
+}
+
