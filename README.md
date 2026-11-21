@@ -27,16 +27,17 @@ A personal robotic phone arm project inspired by JARVIS.
 
 ## Repository Structure
 
-- docs/ - Design documentation and engineering calculations
-- cad/fusion360/ - Native Fusion 360 design files
-- cad/exports/ - STEP and other exported CAD files
-- cad/drawings/ - Dimensioned engineering drawings
-- electronics/ - Wiring and firmware
-- prototype/ - Prototype information and test results
+- `docs/` - Design documentation and engineering calculations
+- `cad/fusion360/` - Native Fusion 360 design files
+- `cad/exports/` - STEP and other exported CAD files
+- `cad/drawings/` - Dimensioned engineering drawings
+- `electronics/` - Wiring and firmware
+- `prototype/` - Prototype information and test results
 
 ## Design Status
 
 Initial mechanical design baseline established.
+
 Detailed CAD design and mass-property calculations pending.
 
 ## Safety
