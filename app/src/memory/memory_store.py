@@ -1,7 +1,10 @@
+import os
 import json
 import logging
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import RLock
 from uuid import uuid4
 
 
@@ -23,8 +26,12 @@ DEFAULT_CONVERSATION_RETENTION_DAYS = 7
 
 class MemoryStore:
 
-    def __init__(self, file_path="data/memories.json"):
-        self.file_path = Path(file_path)
+    _lock = RLock()
+
+    def __init__(self, file_path=None):
+        self.file_path = Path(file_path) if file_path else (
+            Path(__file__).resolve().parents[2] / "data" / "memories.json"
+        )
 
         self.file_path.parent.mkdir(
             parents=True,
@@ -41,6 +48,10 @@ class MemoryStore:
             )
 
     def _load(self):
+        with self._lock:
+            return self._load_unlocked()
+
+    def _load_unlocked(self):
         try:
             content = self.file_path.read_text(
                 encoding="utf-8",
@@ -63,14 +74,27 @@ class MemoryStore:
             return []
 
     def _save(self, memories):
-        self.file_path.write_text(
-            json.dumps(
-                memories,
-                indent=2,
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+        with self._lock:
+            self._save_unlocked(memories)
+
+    def _save_unlocked(self, memories):
+        content = json.dumps(memories, indent=2, ensure_ascii=False)
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=self.file_path.parent,
+                delete=False,
+            ) as temporary:
+                temporary.write(content)
+                temporary.flush()
+                os.fsync(temporary.fileno())
+                temporary_path = temporary.name
+            os.replace(temporary_path, self.file_path)
+        finally:
+            if temporary_path and os.path.exists(temporary_path):
+                os.unlink(temporary_path)
 
     def _now(self):
         return datetime.now(
@@ -145,35 +169,35 @@ class MemoryStore:
             )
 
     def cleanup_expired(self):
-        memories = self._load()
+        with self._lock:
+            memories = self._load_unlocked()
+            now = self._now()
 
-        now = self._now()
+            active_memories = [
+                memory
+                for memory in memories
+                if not self._is_expired(
+                    memory,
+                    now,
+                )
+            ]
 
-        active_memories = [
-            memory
-            for memory in memories
-            if not self._is_expired(
-                memory,
-                now,
-            )
-        ]
-
-        removed_count = (
-            len(memories)
-            - len(active_memories)
-        )
-
-        if removed_count > 0:
-            self._save(
-                active_memories
+            removed_count = (
+                len(memories)
+                - len(active_memories)
             )
 
-            logger.info(
-                "Removed %d expired memories.",
-                removed_count,
-            )
+            if removed_count > 0:
+                self._save_unlocked(
+                    active_memories
+                )
 
-        return removed_count
+                logger.info(
+                    "Removed %d expired memories.",
+                    removed_count,
+                )
+
+            return removed_count
 
     def add(
         self,
@@ -227,15 +251,10 @@ class MemoryStore:
             "expires_at": expires_at,
         }
 
-        memories = self._load()
-
-        memories.append(
-            memory
-        )
-
-        self._save(
-            memories
-        )
+        with self._lock:
+            memories = self._load_unlocked()
+            memories.append(memory)
+            self._save_unlocked(memories)
 
         logger.info(
             "Memory saved: %s (%s)",
@@ -330,24 +349,25 @@ class MemoryStore:
         self,
         memory_id,
     ):
-        memories = self._load()
+        with self._lock:
+            memories = self._load_unlocked()
 
-        remaining = [
-            memory
-            for memory in memories
-            if memory.get("id")
-            != memory_id
-        ]
+            remaining = [
+                memory
+                for memory in memories
+                if memory.get("id")
+                != memory_id
+            ]
 
-        if (
-            len(remaining)
-            == len(memories)
-        ):
-            return False
+            if (
+                len(remaining)
+                == len(memories)
+            ):
+                return False
 
-        self._save(
-            remaining
-        )
+            self._save_unlocked(
+                remaining
+            )
 
         logger.info(
             "Memory deleted: %s",
@@ -357,7 +377,8 @@ class MemoryStore:
         return True
 
     def clear(self):
-        self._save([])
+        with self._lock:
+            self._save_unlocked([])
 
         logger.info(
             "All memories deleted."

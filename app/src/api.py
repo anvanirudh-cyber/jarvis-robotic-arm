@@ -1,6 +1,7 @@
 
 import os
 import secrets
+import threading
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -26,6 +27,7 @@ if not trusted_tailnet_user:
     )
 
 brain = build_brain()
+brain_lock = threading.Lock()
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # The native iPhone app downloads this voice model and synthesizes speech on-device.
@@ -92,7 +94,8 @@ def chat(
         )
 
     try:
-        result = brain.think(message)
+        with brain_lock:
+            result = brain.think(message)
         return MessageResponse(
             response=result.text,
             response_time_ms=result.metadata.get("response_time_ms"),
