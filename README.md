@@ -2,6 +2,14 @@
 
 A personal robotic phone arm project inspired by JARVIS.
 
+## Start Here
+
+The JARVIS Mac and iPhone codebase lives in `app/`. Read `app/README.md` for setup and run its tests with:
+
+```sh
+app/.venv/bin/python -m unittest discover -s app/tests -t app
+```
+
 ## Project Goals
 
 - Build a robotic arm to hold and position a smartphone.

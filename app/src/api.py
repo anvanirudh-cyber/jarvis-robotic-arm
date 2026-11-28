@@ -32,7 +32,8 @@ brain_lock = threading.Lock()
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # The native iPhone app downloads this voice model and synthesizes speech on-device.
 # The Mac only serves the model file; it does not perform speech synthesis.
-app.mount("/piper-models", StaticFiles(directory=PIPER_MODEL_DIR), name="piper-models")
+if PIPER_MODEL_DIR.is_dir():
+    app.mount("/piper-models", StaticFiles(directory=PIPER_MODEL_DIR), name="piper-models")
 
 
 class MessageRequest(BaseModel):

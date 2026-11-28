@@ -41,11 +41,12 @@ class MemoryStore:
         self._ensure_file()
 
     def _ensure_file(self):
-        if not self.file_path.exists():
-            self.file_path.write_text(
-                "[]",
-                encoding="utf-8",
-            )
+        with self._lock:
+            try:
+                with self.file_path.open("x", encoding="utf-8") as file:
+                    file.write("[]")
+            except FileExistsError:
+                pass
 
     def _load(self):
         with self._lock:
