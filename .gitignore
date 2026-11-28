@@ -35,5 +35,6 @@ app/models/
 app/macos/build/
 app/ios/**/xcuserdata/
 app/ios/**/.swiftpm/
+app/ios/LocalSigning.xcconfig
 app/*.ses
 app/**/*.repair-backup-*

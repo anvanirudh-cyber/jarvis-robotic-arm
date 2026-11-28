@@ -1,0 +1,5 @@
+// Shared signing defaults. Personal values belong in ignored LocalSigning.xcconfig.
+#include? "LocalSigning.xcconfig"
+
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER = com.example.jarvis
