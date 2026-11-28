@@ -34,6 +34,20 @@ JARVIS currently supports:
 - Rotating log files
 - Automated unit and integration tests
 
+## Piper voice model setup
+
+The Mac API serves the Alan Piper voice files to the iPhone from `/piper-models`. After cloning, download both files into `app/models/piper/`:
+
+```sh
+mkdir -p app/models/piper
+curl -L -o app/models/piper/en_GB-alan-medium.onnx \
+  https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx
+curl -L -o app/models/piper/en_GB-alan-medium.onnx.json \
+  https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json
+```
+
+The model files are local ignored assets. Without them, the API still imports and runs, but the `/piper-models` route is not available.
+
 ## Example
 
 ```text

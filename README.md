@@ -4,7 +4,7 @@ A personal robotic phone arm project inspired by JARVIS.
 
 ## Start Here
 
-The JARVIS Mac and iPhone codebase lives in `app/`. Read `app/README.md` for setup and run its tests with:
+The JARVIS Mac and iPhone codebase lives in `app/`. Read `app/README.md` for setup, including downloading the Piper voice model files into `app/models/piper/`, and run its tests with:
 
 ```sh
 app/.venv/bin/python -m unittest discover -s app/tests -t app

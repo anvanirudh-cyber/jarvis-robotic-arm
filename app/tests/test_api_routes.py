@@ -1,5 +1,7 @@
 import os
+import importlib
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 os.environ["JARVIS_TAILSCALE_USER"] = "test@example.com"
@@ -18,6 +20,23 @@ class TestAPIRoutes(unittest.TestCase):
     def test_chat_requires_tailnet_header(self):
         response = self.client.post("/chat", json={"message": "hello"})
         self.assertEqual(response.status_code, 401)
+
+    def test_api_imports_without_piper_models(self):
+        original_is_dir = Path.is_dir
+
+        def is_dir_without_piper(path):
+            if path.name == "piper" and path.parent.name == "models":
+                return False
+            return original_is_dir(path)
+
+        with patch.object(Path, "is_dir", is_dir_without_piper):
+            reloaded_api = importlib.reload(api)
+
+        self.assertNotIn(
+            "/piper-models",
+            [route.path for route in reloaded_api.app.routes],
+        )
+        importlib.reload(api)
 
     def test_chat_rejects_wrong_tailnet_header(self):
         response = self.client.post(
