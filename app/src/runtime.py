@@ -1,7 +1,9 @@
 from src.ai.ai_engine import AIEngine
 from src.ai.ollama_adapter import OllamaAdapter
+from src.ai.mlx_adapter import MLXAdapter
+from src.ai.tool_router import ToolRouter
 from src.brain import Brain
-from src.config import OLLAMA_MODEL
+from src.config import LLM_BACKEND, MLX_MAIN_HOST, MLX_MAIN_MODEL, MLX_ROUTER_HOST, MLX_ROUTER_MODEL, OLLAMA_MODEL
 from src.conversation.conversation import Conversation
 from src.memory.memory_handler import MemoryHandler
 from src.memory.memory_judge import MemoryJudge
@@ -20,8 +22,10 @@ from src.tools.weather_tool import WeatherTool
 
 
 def build_brain():
-    adapter = OllamaAdapter(
-        OLLAMA_MODEL
+    adapter = (
+        MLXAdapter(MLX_MAIN_MODEL, MLX_MAIN_HOST)
+        if LLM_BACKEND == "mlx"
+        else OllamaAdapter(OLLAMA_MODEL)
     )
 
     registry = ToolRegistry()
@@ -72,7 +76,8 @@ def build_brain():
     # proposing as a memory and recommends retention.
     #
     # It NEVER writes to MemoryStore.
-    memory_judge = MemoryJudge()
+    small_adapter = MLXAdapter(MLX_ROUTER_MODEL, MLX_ROUTER_HOST, num_ctx=2048, max_tokens=80) if LLM_BACKEND == "mlx" else None
+    memory_judge = MemoryJudge(adapter=small_adapter)
 
     # Lifecycle manager owns the pending approval state and
     # performs the actual save only after user approval.
@@ -93,4 +98,5 @@ def build_brain():
         memory_manager,
         memory_retriever,
         memory_handler=memory_handler,
+        tool_router=ToolRouter(adapter=small_adapter) if small_adapter else None,
     )

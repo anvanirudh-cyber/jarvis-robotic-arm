@@ -2,10 +2,11 @@
 import os
 import secrets
 import threading
+import json
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -106,3 +107,24 @@ def chat(
             status_code=500,
             detail="JARVIS could not process the message.",
         )
+
+
+@app.post("/chat/stream")
+def chat_stream(
+    request: MessageRequest,
+    _: None = Depends(require_tailnet_user),
+):
+    message = request.message.strip()
+    if not message:
+        raise HTTPException(status_code=422, detail="Message cannot be empty or whitespace.")
+
+    def events():
+        try:
+            with brain_lock:
+                for sentence in brain.stream_reply(message):
+                    yield f"event: sentence\ndata: {json.dumps({'text': sentence})}\n\n"
+                yield "event: done\ndata: {}\n\n"
+        except Exception:
+            yield f"event: error\ndata: {json.dumps({'error': 'JARVIS could not process the message.'})}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream")

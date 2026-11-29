@@ -5,6 +5,7 @@ import WebKit
 private let localAPI = URL(string: "http://127.0.0.1:8000")!
 private let ollamaRoot = URL(string: "http://127.0.0.1:11434")!
 private let primaryModel = "qwen3:4b-instruct-2507-q4_K_M"
+private let routerModel = "qwen3:0.6b"
 
 @main
 struct JARVISMacApp: App {
@@ -47,6 +48,7 @@ final class JARVISServices: ObservableObject {
 
     private var apiProcess: Process?
     private var ollamaProcess: Process?
+    private var mlxProcesses: [Process] = []
     private var serveProcess: Process?
     private var startedOllama = false
     private var warmedModel = false
@@ -58,8 +60,25 @@ final class JARVISServices: ObservableObject {
 
     init() {
         projectPath = UserDefaults.standard.string(forKey: "jarvisProjectPath")
-            ?? FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Development/Jarvis").path
+            ?? Self.detectProjectPath()
+    }
+
+    private static func detectProjectPath() -> String {
+        let fileManager = FileManager.default
+        let home = fileManager.homeDirectoryForCurrentUser
+        let candidates = [
+            home.appendingPathComponent("Development/Jarvis/app"),
+            home.appendingPathComponent("Development/Jarvis"),
+            Bundle.main.bundleURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("app")
+        ]
+        return candidates.first {
+            fileManager.fileExists(atPath: $0.appendingPathComponent("src/api.py").path)
+        }?.path ?? home.appendingPathComponent("Development/Jarvis").path
     }
 
     var orbMode: String {
@@ -90,8 +109,13 @@ final class JARVISServices: ObservableObject {
         }
 
         guard await startTailscaleClient() else { hasError = true; return }
-        guard await startOllamaIfNeeded() else { hasError = true; return }
-        guard await warmPrimaryModel() else { hasError = true; return }
+        let backend = UserDefaults.standard.string(forKey: "jarvisLLMBackend") ?? "ollama"
+        if backend == "mlx" {
+            guard await startMLXIfNeeded(python: python) else { hasError = true; return }
+        } else {
+            guard await startOllamaIfNeeded() else { hasError = true; return }
+            guard await warmPrimaryModel() else { hasError = true; return }
+        }
         guard await startAPI(python: python, root: root) else { hasError = true; return }
         guard await startTailnetServe() else { hasError = true; return }
 
@@ -112,6 +136,8 @@ final class JARVISServices: ObservableObject {
             Task { await unloadPrimaryModel() }
             warmedModel = false
         }
+        for process in mlxProcesses where process.isRunning { process.terminate() }
+        mlxProcesses.removeAll()
         if startedOllama, let process = ollamaProcess, process.isRunning { process.terminate() }
         ollamaProcess = nil
         startedOllama = false
@@ -170,6 +196,7 @@ final class JARVISServices: ObservableObject {
         modelStatus = "Starting Ollama…"
         if await ollamaIsReady() {
             modelStatus = "Ollama is ready"
+            warmOllamaModelsInBackground()
             return true
         }
         guard let executable = ["/opt/homebrew/bin/ollama", "/usr/local/bin/ollama"]
@@ -181,6 +208,13 @@ final class JARVISServices: ObservableObject {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = ["serve"]
+        var environment = ProcessInfo.processInfo.environment
+        environment["OLLAMA_HOST"] = "127.0.0.1:11434"
+        environment["OLLAMA_MAX_LOADED_MODELS"] = "2"
+        environment["OLLAMA_KEEP_ALIVE"] = "-1"
+        environment["OLLAMA_FLASH_ATTENTION"] = "1"
+        environment["OLLAMA_KV_CACHE_TYPE"] = "q8_0"
+        process.environment = environment
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run(); ollamaProcess = process; startedOllama = true }
@@ -190,7 +224,11 @@ final class JARVISServices: ObservableObject {
             return false
         }
         for _ in 0..<30 {
-            if await ollamaIsReady() { modelStatus = "Ollama is ready"; return true }
+            if await ollamaIsReady() {
+                modelStatus = "Ollama is ready"
+                warmOllamaModelsInBackground()
+                return true
+            }
             try? await Task.sleep(for: .seconds(1))
         }
         modelStatus = "Ollama didn’t start"
@@ -224,6 +262,80 @@ final class JARVISServices: ObservableObject {
             titleStatus = error.localizedDescription
             return false
         }
+    }
+
+    private func warmOllamaModelsInBackground() {
+        for model in [routerModel, primaryModel] {
+            Task.detached(priority: .utility) {
+                await self.warmModel(url: ollamaRoot.appendingPathComponent("api/generate"), body: [
+                    "model": model, "prompt": "", "stream": false, "keep_alive": -1,
+                    "options": ["num_predict": 1]
+                ])
+            }
+        }
+    }
+
+    private func warmMLXModelsInBackground() {
+        let models = [
+            (port: 11434, model: "mlx-community/Qwen3-4B-Instruct-2507-4bit"),
+            (port: 11435, model: "mlx-community/Qwen3-0.6B-4bit")
+        ]
+        for item in models {
+            Task.detached(priority: .utility) {
+                await self.warmModel(url: URL(string: "http://127.0.0.1:\(item.port)/v1/chat/completions")!, body: [
+                    "model": item.model, "messages": [["role": "user", "content": ""]], "max_tokens": 1
+                ])
+            }
+        }
+    }
+
+    private func warmModel(url: URL, body: [String: Any]) async {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        _ = try? await URLSession.shared.data(for: request)
+    }
+
+    private func startMLXIfNeeded(python: URL) async -> Bool {
+        modelStatus = "Starting local MLX models…"
+        let specs = [
+            (port: 11434, model: "mlx-community/Qwen3-4B-Instruct-2507-4bit"),
+            (port: 11435, model: "mlx-community/Qwen3-0.6B-4bit")
+        ]
+        for spec in specs {
+            let process = Process()
+            process.executableURL = python
+            process.arguments = ["-m", "mlx_lm.server", "--model", spec.model, "--host", "127.0.0.1", "--port", String(spec.port)]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do { try process.run(); mlxProcesses.append(process) }
+            catch { titleStatus = error.localizedDescription; return false }
+        }
+        for _ in 0..<60 {
+            var ready = true
+            for (index, process) in mlxProcesses.enumerated() {
+                var serverReady = false
+                if process.isRunning {
+                    serverReady = await localServerIsReady(port: specs[index].port)
+                }
+                ready = ready && serverReady
+            }
+            if ready {
+                modelStatus = "MLX models are loaded"
+                warmMLXModelsInBackground()
+                return true
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        modelStatus = "MLX models didn’t start"
+        return false
+    }
+
+    private func localServerIsReady(port: Int) async -> Bool {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/v1/models"),
+              let (_, response) = try? await URLSession.shared.data(from: url) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
     private func unloadPrimaryModel() async {
@@ -337,6 +449,7 @@ final class JARVISServices: ObservableObject {
         process.currentDirectoryURL = root
         var environment = ProcessInfo.processInfo.environment
         environment["JARVIS_TAILSCALE_USER"] = tailnetUser
+        environment["JARVIS_LLM_BACKEND"] = UserDefaults.standard.string(forKey: "jarvisLLMBackend") ?? "mlx"
         process.environment = environment
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice

@@ -41,6 +41,8 @@ final class JARVISModel: ObservableObject {
     private var wakeWordRotationTask: Task<Void, Never>?
     private var isWakeWordListening = false
     private let audioSessionQueue = DispatchQueue(label: "com.personal.jarvis.audio-session")
+    private var speechQueue: [String] = []
+    private var speechQueueTask: Task<Void, Never>?
 
     func autoConnectIfSaved() async {
         guard !serverAddress.isEmpty else {
@@ -343,12 +345,12 @@ final class JARVISModel: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         do {
-            var request = URLRequest(url: base.appending(path: "chat"))
+            var request = URLRequest(url: base.appending(path: "chat/stream"))
             request.httpMethod = "POST"
             request.timeoutInterval = 120
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(ChatRequest(message: text))
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
             guard let http = response as? HTTPURLResponse else { throw JARVISError.server("Invalid response from JARVIS.") }
             guard http.statusCode == 200 else {
                 if http.statusCode == 401 {
@@ -357,9 +359,21 @@ final class JARVISModel: ObservableObject {
                 }
                 throw JARVISError.server("JARVIS returned an error (\(http.statusCode)).")
             }
-            let result = try JSONDecoder().decode(ChatResponse.self, from: data)
-            messages.append(ChatMessage(text: result.response, isUser: false))
-            await speak(result.response)
+            var reply = ""
+            for try await line in bytes.lines {
+                guard line.hasPrefix("data: ") else { continue }
+                let payload = String(line.dropFirst(6))
+                guard let data = payload.data(using: .utf8),
+                      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                if let sentence = object["text"] as? String {
+                    reply += (reply.isEmpty ? "" : " ") + sentence
+                    messages.append(ChatMessage(text: sentence, isUser: false))
+                    enqueueSpeech(sentence)
+                }
+                if object["error"] != nil { throw JARVISError.server("JARVIS could not process the message.") }
+            }
+            guard !reply.isEmpty else { throw JARVISError.server("JARVIS returned an empty response.") }
+            await waitForSpeechQueue()
         } catch {
             messages.append(ChatMessage(text: error.localizedDescription, isUser: false))
             orbMode = .ready
@@ -441,6 +455,28 @@ final class JARVISModel: ObservableObject {
             orbMode = .ready
             alertMessage = error.localizedDescription
             await startWakeWordListeningIfReady()
+        }
+    }
+
+    private func enqueueSpeech(_ text: String) {
+        speechQueue.append(text)
+        guard speechQueueTask == nil else { return }
+        speechQueueTask = Task { [weak self] in
+            await self?.drainSpeechQueue()
+        }
+    }
+
+    private func drainSpeechQueue() async {
+        while !speechQueue.isEmpty {
+            let sentence = speechQueue.removeFirst()
+            await speak(sentence)
+        }
+        speechQueueTask = nil
+    }
+
+    private func waitForSpeechQueue() async {
+        while speechQueueTask != nil {
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 

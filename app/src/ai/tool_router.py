@@ -4,7 +4,7 @@ import time
 
 from ollama import Client
 
-from src.config import OLLAMA_HOST, OLLAMA_ROUTER_MODEL
+from src.config import LLM_BACKEND, MLX_ROUTER_MODEL, OLLAMA_HOST, OLLAMA_ROUTER_MODEL
 
 
 logger = logging.getLogger(__name__)
@@ -106,8 +106,10 @@ class ToolRouter:
         model_name=DEFAULT_ROUTER_MODEL,
         host=None,
         client=None,
+        adapter=None,
     ):
-        self.model_name = model_name
+        self.model_name = MLX_ROUTER_MODEL if adapter is not None and LLM_BACKEND == "mlx" else model_name
+        self.adapter = adapter
 
         if client is not None:
             self.client = client
@@ -219,21 +221,23 @@ class ToolRouter:
             "additionalProperties": False,
         }
 
-        response = self.client.chat(
-            model=self.model_name,
-            messages=messages,
-            format=schema,
-            think=False,
-        )
+        if self.adapter is not None:
+            content = self.adapter.generate_json(messages, schema, max_tokens=80)
+            response = None
+        else:
+            response = self.client.chat(
+                model=self.model_name,
+                messages=messages,
+                format=schema,
+                think=False,
+                keep_alive=-1,
+                options={"num_ctx": 2048, "num_predict": 80},
+            )
+            content = response.message.content if response and response.message else ""
 
         elapsed_ms = (
             time.perf_counter() - start
         ) * 1000
-
-        content = ""
-
-        if response and response.message:
-            content = response.message.content
 
         try:
             result = json.loads(content)

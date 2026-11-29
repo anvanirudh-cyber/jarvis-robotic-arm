@@ -1,7 +1,9 @@
 
 import json
+import asyncio
 import logging
 import time
+import re
 
 from src.ai.ai_response import AIResponse
 from src.ai.tool_router import ToolRouter
@@ -18,6 +20,24 @@ from src.tools.tool_executor import ToolExecutor
 
 
 logger = logging.getLogger(__name__)
+
+
+def _split_sentences(text):
+    """Split safe sentence boundaries; keep decimals and abbreviations intact."""
+    boundaries = []
+    for match in re.finditer(r"(?:[.!?](?=\s|$)|\n+)", text):
+        index = match.start()
+        if match.group() != "\n" and index > 0 and index + 1 < len(text):
+            if text[index - 1].isdigit() and text[index + 1].isdigit():
+                continue
+            prefix = text[:index].rstrip().split()[-1]
+            if len(prefix) <= 3 and prefix.replace(".", "").isalpha():
+                continue
+        boundaries.append(match.end())
+    if not boundaries:
+        return [], text
+    sentences = [text[start:end].strip() for start, end in zip([0] + boundaries[:-1], boundaries)]
+    return [sentence for sentence in sentences if sentence], text[boundaries[-1]:]
 
 
 class Brain:
@@ -68,7 +88,9 @@ class Brain:
 
         context_snapshot = self.context.snapshot()
 
-        memory_response = self.memory_handler.handle_message(message)
+        memory_response, route_result = asyncio.run(
+            self._parallel_preflight(message)
+        )
         if memory_response is not None:
             return memory_response
 
@@ -83,7 +105,6 @@ class Brain:
         brain_start = time.perf_counter()
         memory_context = self.memory_handler.build_context(message)
         previous_tool = self._get_previous_tool()
-        route_result = self._select_route(message, previous_tool)
 
         if route_result["route"] != "none":
             request = self.tool_request_builder.build(
@@ -104,6 +125,75 @@ class Brain:
             context_snapshot,
             brain_start,
         )
+
+    async def _parallel_preflight(self, message):
+        previous_tool = self._get_previous_tool()
+        memory_task = asyncio.to_thread(
+            self.memory_handler.handle_message,
+            message,
+        )
+        route_task = asyncio.to_thread(
+            self._select_route,
+            message,
+            previous_tool,
+        )
+        return await asyncio.gather(memory_task, route_task)
+
+    def stream_reply(self, message):
+        """Yield complete sentences while preserving the normal ledger."""
+        if self.pending_weather_location:
+            response = self._handle_pending_weather_location(message)
+            yield response.text
+            return
+
+        context_snapshot = self.context.snapshot()
+        memory_response, route_result = asyncio.run(self._parallel_preflight(message))
+        if memory_response is not None:
+            yield memory_response.text
+            return
+
+        capability_response = self.capabilities.handle_message(
+            message, self.context, self.tool_executor
+        )
+        if capability_response is not None:
+            yield capability_response.text
+            return
+
+        previous_tool = self._get_previous_tool()
+        if route_result["route"] != "none":
+            request = self.tool_request_builder.build(
+                route_result["route"], message, previous_tool=previous_tool
+            )
+            if request is not None:
+                response = self._handle_fast_tool_request(
+                    request, route_result, time.perf_counter()
+                )
+                yield response.text
+                return
+
+        memory_context = self.memory_handler.build_context(message)
+        conversation = self.conversation
+        conversation.ledger.append({"role": "user", "content": message})
+        messages = list(conversation.ledger)
+        if memory_context:
+            messages.insert(0, {"role": "system", "content": memory_context})
+        messages.insert(0, {"role": "system", "content": conversation.ai_engine.system_prompt})
+
+        full_text = ""
+        pending = ""
+        for chunk in conversation.ai_engine.adapter.generate_stream(
+            messages, conversation.tool_registry.definitions()
+        ):
+            full_text += chunk
+            pending += chunk
+            sentences, pending = _split_sentences(pending)
+            for sentence in sentences:
+                yield sentence
+
+        if pending.strip():
+            yield pending.strip()
+        conversation.ledger.append({"role": "assistant", "content": full_text})
+        self.context.advance_unchanged(context_snapshot)
 
     def _handle_pending_weather_location(self, message):
         location = (
