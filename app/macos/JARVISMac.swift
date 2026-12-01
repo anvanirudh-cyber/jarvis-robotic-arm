@@ -4,8 +4,8 @@ import WebKit
 
 private let localAPI = URL(string: "http://127.0.0.1:8000")!
 private let ollamaRoot = URL(string: "http://127.0.0.1:11434")!
-private let primaryModel = "qwen3:4b-instruct-2507-q4_K_M"
-private let routerModel = "qwen3:0.6b"
+private let primaryModel = "hf.co/mlx-community/Qwen3-4B-Instruct-2507-4bit"
+private let routerModel = "hf.co/mlx-community/Qwen3-0.6B-4bit"
 
 @main
 struct JARVISMacApp: App {
@@ -211,7 +211,6 @@ final class JARVISServices: ObservableObject {
         var environment = ProcessInfo.processInfo.environment
         environment["OLLAMA_HOST"] = "127.0.0.1:11434"
         environment["OLLAMA_MAX_LOADED_MODELS"] = "2"
-        environment["OLLAMA_KEEP_ALIVE"] = "-1"
         environment["OLLAMA_FLASH_ATTENTION"] = "1"
         environment["OLLAMA_KV_CACHE_TYPE"] = "q8_0"
         process.environment = environment
@@ -245,7 +244,7 @@ final class JARVISServices: ObservableObject {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.timeoutInterval = 600
             request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "model": primaryModel, "prompt": "", "stream": false, "keep_alive": -1
+                "model": primaryModel, "prompt": "", "stream": false
             ])
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -268,7 +267,7 @@ final class JARVISServices: ObservableObject {
         for model in [routerModel, primaryModel] {
             Task.detached(priority: .utility) {
                 await self.warmModel(url: ollamaRoot.appendingPathComponent("api/generate"), body: [
-                    "model": model, "prompt": "", "stream": false, "keep_alive": -1,
+                    "model": model, "prompt": "", "stream": false,
                     "options": ["num_predict": 1]
                 ])
             }
@@ -343,7 +342,7 @@ final class JARVISServices: ObservableObject {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "model": primaryModel, "prompt": "", "stream": false, "keep_alive": 0
+            "model": primaryModel, "prompt": "", "stream": false
         ])
         _ = try? await URLSession.shared.data(for: request)
     }

@@ -5,7 +5,7 @@ class Conversation:
         self.tool_registry = tool_registry
         self.ledger = []
 
-    def reply(self, message, context=None):
+    def reply(self, message, context=None, think=False):
         self.ledger.append({
             "role": "user",
             "content": message
@@ -22,10 +22,14 @@ class Conversation:
                 },
             )
 
-        response = self.ai_engine.generate(
-            messages,
-            self.tool_registry.definitions()
-        )
+        if think:
+            response = self.ai_engine.generate(
+                messages, self.tool_registry.definitions(), think=True
+            )
+        else:
+            response = self.ai_engine.generate(
+                messages, self.tool_registry.definitions()
+            )
 
         assistant_message = {
             "role": "assistant",

@@ -8,12 +8,12 @@ OLLAMA_HOST = os.getenv(
 
 OLLAMA_MODEL = os.getenv(
     "JARVIS_OLLAMA_MODEL",
-    "qwen3:4b-instruct-2507-q4_K_M"
+    "qwen3.5:4b"
 )
 
 OLLAMA_ROUTER_MODEL = os.getenv(
     "JARVIS_OLLAMA_ROUTER_MODEL",
-    "qwen3:0.6b"
+    "qwen3.5:0.8b"
 )
 
 LLM_BACKEND = os.getenv("JARVIS_LLM_BACKEND", "mlx")

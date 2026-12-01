@@ -10,10 +10,11 @@ class FakeAdapter:
     def __init__(self):
         self.calls = []
 
-    def generate(self, messages, tools):
+    def generate(self, messages, tools, **kwargs):
         self.calls.append({
             "messages": messages,
             "tools": tools,
+            **kwargs,
         })
         return "response"
 

@@ -223,7 +223,6 @@ class MemoryJudge:
                 messages=messages,
                 format=schema,
                 think=False,
-                keep_alive=-1,
                 options={"num_ctx": 2048, "num_predict": 80},
             )
             content = response.message.content if response and response.message else ""

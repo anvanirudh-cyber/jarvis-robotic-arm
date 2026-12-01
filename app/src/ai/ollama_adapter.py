@@ -24,7 +24,7 @@ class OllamaAdapter:
             OLLAMA_HOST,
         )
 
-    def generate(self, messages, tools=None, max_tokens=None):
+    def generate(self, messages, tools=None, max_tokens=None, think=False):
         start = time.perf_counter()
         limit = max_tokens if max_tokens is not None else self.max_tokens
 
@@ -39,8 +39,7 @@ class OllamaAdapter:
                 model=self.model_name,
                 messages=messages,
                 tools=tools,
-                think=False,
-                keep_alive=-1,
+                think=think,
                 options={"num_ctx": self.num_ctx, "num_predict": limit},
             )
 
@@ -109,14 +108,13 @@ class OllamaAdapter:
             tool_calls=tool_calls,
         )
 
-    def generate_stream(self, messages, tools=None, max_tokens=None):
+    def generate_stream(self, messages, tools=None, max_tokens=None, think=False):
         limit = max_tokens if max_tokens is not None else self.max_tokens
         response = self.client.chat(
             model=self.model_name,
             messages=messages,
             tools=tools,
-            think=False,
-            keep_alive=-1,
+            think=think,
             options={"num_ctx": self.num_ctx, "num_predict": limit},
             stream=True,
         )

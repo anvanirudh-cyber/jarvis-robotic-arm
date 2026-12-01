@@ -20,7 +20,7 @@ class ToolRequestBuilder:
         message,
         previous_tool=None,
     ):
-        if route == "none":
+        if route in {"none", "deep"}:
             return None
 
         if route == "weather":

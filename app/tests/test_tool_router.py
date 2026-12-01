@@ -130,10 +130,18 @@ class TestToolRouter(unittest.TestCase):
             "What is the capital of Tennessee?"
         )
 
+        self.assertFalse(client.calls[0]["think"])
+
         self.assertEqual(
             result["route"],
             "none",
         )
+
+    def test_deep_classification_keeps_router_thinking_disabled(self):
+        client = FakeClient(json.dumps({"route": "deep"}))
+        router = ToolRouter(model_name="qwen3.5:0.8b", client=client)
+        self.assertEqual(router.select("Debug and redesign this complex system")["route"], "deep")
+        self.assertFalse(client.calls[0]["think"])
 
     def test_explanation_is_none(self):
         client = FakeClient(

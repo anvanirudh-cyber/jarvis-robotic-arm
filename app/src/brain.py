@@ -124,6 +124,7 @@ class Brain:
             memory_context,
             context_snapshot,
             brain_start,
+            think=route_result["route"] == "deep",
         )
 
     async def _parallel_preflight(self, message):
@@ -336,9 +337,13 @@ class Brain:
         memory_context,
         context_snapshot,
         brain_start,
+        think=False,
     ):
         ollama_start = time.perf_counter()
-        response = self.conversation.reply(message, context=memory_context)
+        if think:
+            response = self.conversation.reply(message, context=memory_context, think=True)
+        else:
+            response = self.conversation.reply(message, context=memory_context)
         ollama_ms = (time.perf_counter() - ollama_start) * 1000
 
         if not response.tool_calls:
@@ -406,6 +411,7 @@ class Brain:
         final_response = self.conversation.ai_engine.generate(
             self.conversation.ledger,
             self.tool_registry.definitions(),
+            think=False,
         )
         final_llm_ms = (time.perf_counter() - final_start) * 1000
         return self._attach_timings(

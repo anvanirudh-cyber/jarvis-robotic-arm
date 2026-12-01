@@ -17,6 +17,7 @@ ROUTES = (
     "weather",
     "time",
     "calculator",
+    "deep",
 )
 
 
@@ -59,6 +60,10 @@ Rules:
 - Follow-up requests should use the conversation context.
 
 - If you are uncertain whether a tool is required, choose "none".
+
+- Use "deep" for complex multi-step reasoning, coding or debugging,
+  architecture, analysis, or difficult problem-solving.
+- Use "none" for normal casual chat and simple factual questions.
 
 Examples:
 
@@ -230,7 +235,6 @@ class ToolRouter:
                 messages=messages,
                 format=schema,
                 think=False,
-                keep_alive=-1,
                 options={"num_ctx": 2048, "num_predict": 80},
             )
             content = response.message.content if response and response.message else ""
