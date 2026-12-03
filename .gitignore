@@ -27,6 +27,7 @@ venv/
 .env
 .env.*
 !.env.example
+/AGENTS.md
 
 # JARVIS application generated/local state
 app/data/
