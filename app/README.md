@@ -68,26 +68,28 @@ JARVIS: 76°F / 61°F, overcast, 11% chance of precipitation.
 
 You: what is the time
 JARVIS: 4:04 PM
-
-## Mac service app
-
-Build the standalone Mac app with:
-
-```sh
-zsh macos/build_app.sh
 ```
 
-Add `--install` to place it in Applications:
+## Mac app: build, install, and launch
+
+Build and install JARVIS.app from the `app/` folder. This requires Xcode and the existing Python environment:
 
 ```sh
+cd /path/to/Jarvis/app
 zsh macos/build_app.sh --install
 ```
 
-The install option removes its temporary build copy afterward, leaving only `/Applications/JARVIS.app` visible as the Mac app.
+Open **Applications → JARVIS** in Finder. JARVIS adds a sparkle icon to the menu bar and starts its services once during app startup. Click the icon to see AI, API, and Tailscale status, or use **Start** and **Stop**. **Settings…** opens the existing settings in a separate window; **Open JARVIS** brings up the main window. Closing the popover or main window leaves services running. Press **Command-Q** to stop managed services and quit.
 
-Open JARVIS from Applications: it wakes the Tailscale client, reconnects this Mac if it is already signed in, then starts the local Ollama model, JARVIS API, and Tailscale Serve route for port 8000. If Tailscale needs a first-time sign-in or permission, JARVIS shows that status. The API remains bound to `127.0.0.1`; Tailscale Serve keeps remote access within the tailnet. Closing JARVIS stops the services it started but leaves Tailscale available to other Mac apps. The iPhone app remains the voice and conversation interface.
+VS Code and Terminal can be closed after launch. Keep the JARVIS project folder and its `.venv` in place; the app starts local services from that folder. It connects Tailscale, starts the configured local AI backend, starts the API, then enables Tailscale Serve. MLX is the default; the existing `jarvisLLMBackend` setting can select Ollama. JARVIS does not start automatically when you log in; open it from Finder after restarting the Mac.
 
-On first setup, enter the Mac’s HTTPS Tailscale Serve address in the iPhone app and tap Connect. The API checks the authenticated Tailscale identity forwarded by Serve; no API key is stored on the iPhone or Mac. The Mac app restricts API access to the Tailscale account signed in on that Mac. Keep the API bound to `127.0.0.1` so clients cannot forge Serve’s identity headers over the network. The existing Alan voice model route remains available so Piper can run locally on the iPhone.
+The API must stay bound to `127.0.0.1`. Tailscale Serve provides the HTTPS tailnet route and forwards the signed-in Tailscale identity. The API checks that identity; do not expose the API directly to the network or remove the identity check.
+
+## Connect and verify the iPhone
+
+Keep Tailscale connected on both devices. On first setup, open JARVIS Settings on the iPhone, enter the Mac’s HTTPS Tailscale Serve hostname (for example, `https://mac-name.your-tailnet.ts.net`), and tap **Connect**. The address is saved for later launches. The iPhone checks `/auth-check`; no API key is stored on either device. The iPhone retries temporary connection failures with a backoff and shows the connection state beneath **JARVIS**.
+
+Verify that the Mac app reports **Local API is ready** and **Private Tailscale route is active**. The iPhone should show **Connected through Tailscale**. You can also open the Serve address followed by `/health` in Safari; it should return `{"status":"ok","service":"JARVIS"}`. Piper voice files are served by the API and voice processing stays on the iPhone.
 
 
 ## Gmail read-only integration

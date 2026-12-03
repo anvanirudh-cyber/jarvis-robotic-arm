@@ -1,5 +1,5 @@
-// Shared signing defaults. Personal values belong in ignored LocalSigning.xcconfig.
+// Shared signing defaults. Local overrides may live in ignored LocalSigning.xcconfig.
 #include? "LocalSigning.xcconfig"
 
 DEVELOPMENT_TEAM =
-PRODUCT_BUNDLE_IDENTIFIER = com.example.jarvis
+PRODUCT_BUNDLE_IDENTIFIER = com.anirudhatyam.jarvis

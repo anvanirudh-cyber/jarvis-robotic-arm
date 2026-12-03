@@ -1,5 +1,4 @@
 import SwiftUI
-import WebKit
 
 struct ContentView: View {
     @ObservedObject var model: JARVISModel
@@ -11,10 +10,15 @@ struct ContentView: View {
                 Color.black.ignoresSafeArea()
                 VStack(spacing: 0) {
                     HStack {
-                        Text("JARVIS")
-                            .font(.system(size: 17, weight: .medium, design: .rounded))
-                            .tracking(5)
-                            .foregroundStyle(.white.opacity(0.88))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("JARVIS")
+                                .font(.system(size: 17, weight: .medium, design: .rounded))
+                                .tracking(5)
+                                .foregroundStyle(.white.opacity(0.88))
+                            Text(model.connectionStatus)
+                                .font(.system(size: 10, weight: .regular, design: .rounded))
+                                .foregroundStyle(model.isConnected ? Color.green : Color.white.opacity(0.58))
+                        }
                         Spacer()
                         Button { showingSettings = true } label: {
                             Image(systemName: "gearshape")
@@ -33,9 +37,10 @@ struct ContentView: View {
                     Spacer(minLength: 10)
                     let orbSize = min(geometry.size.height * 0.66, geometry.size.width * 0.42, 380)
                     ZStack {
-                        NativeOrbView(mode: model.orbMode)
+                        Image("JarvisCircular")
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
                             .frame(width: orbSize, height: orbSize)
-                            .allowsHitTesting(false)
                             .accessibilityHidden(true)
                         Button(action: model.orbTapped) {
                             Circle()
@@ -63,71 +68,6 @@ struct ContentView: View {
             }
         }
     }
-}
-
-private struct NativeOrbView: UIViewRepresentable {
-    let mode: OrbMode
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(context.coordinator.schemeHandler, forURLScheme: "jarvis-orb")
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.isOpaque = false
-        webView.backgroundColor = .black
-        webView.scrollView.isScrollEnabled = false
-        webView.isUserInteractionEnabled = false
-        webView.navigationDelegate = context.coordinator
-        context.coordinator.webView = webView
-        if let page = URL(string: "jarvis-orb://bundle/native-orb.html") {
-            webView.load(URLRequest(url: page))
-        }
-        return webView
-    }
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        context.coordinator.mode = mode
-        context.coordinator.applyMode()
-    }
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        let schemeHandler = OrbBundleSchemeHandler()
-        weak var webView: WKWebView?
-        var mode: OrbMode = .ready
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            applyMode()
-        }
-
-        func applyMode() {
-            let rendererMode: String
-            switch mode {
-            case .ready, .thinking: rendererMode = "breathing"
-            case .listening, .speaking: rendererMode = "listening"
-            }
-            webView?.evaluateJavaScript("window.setJarvisOrbMode && window.setJarvisOrbMode('\(rendererMode)')")
-        }
-    }
-}
-
-private final class OrbBundleSchemeHandler: NSObject, WKURLSchemeHandler {
-    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        guard let url = urlSchemeTask.request.url else {
-            urlSchemeTask.didFailWithError(URLError(.badURL))
-            return
-        }
-        let resourceName = url.lastPathComponent
-        guard ["native-orb.html", "thinking-orb.js", "thinking-orbs-engine.js"].contains(resourceName),
-              let fileURL = Bundle.main.url(forResource: resourceName, withExtension: nil),
-              let data = try? Data(contentsOf: fileURL) else {
-            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
-            return
-        }
-        let mimeType = resourceName.hasSuffix(".html") ? "text/html" : "text/javascript"
-        let response = URLResponse(url: url, mimeType: mimeType, expectedContentLength: data.count, textEncodingName: "utf-8")
-        urlSchemeTask.didReceive(response)
-        urlSchemeTask.didReceive(data)
-        urlSchemeTask.didFinish()
-    }
-
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }
 
 private struct SettingsView: View {

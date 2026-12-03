@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from src.config import LLM_BACKEND
 from src.runtime import build_brain
 from src.integrations.gmail_oauth import begin_authorization, status as gmail_status
 
@@ -80,7 +81,7 @@ def health_check():
 @app.get("/auth-check")
 def auth_check(_: None = Depends(require_tailnet_user)):
     """Verify the requester's Tailscale identity without starting a chat request."""
-    return {"authorized": True, "service": "JARVIS"}
+    return {"authorized": True, "service": "JARVIS", "backend": LLM_BACKEND}
 
 
 @app.post("/chat", response_model=MessageResponse)

@@ -19,6 +19,7 @@ struct ChatMessage: Identifiable {
 final class JARVISModel: ObservableObject {
     @Published var serverAddress = UserDefaults.standard.string(forKey: "jarvis.serverAddress") ?? ""
     @Published var isConnected = false
+    @Published var connectionStatus = "Not connected"
     @Published var orbMode: OrbMode = .ready
     @Published var settingsStatus = "Voice models load automatically when JARVIS connects."
     @Published var alertMessage: String?
@@ -43,9 +44,12 @@ final class JARVISModel: ObservableObject {
     private let audioSessionQueue = DispatchQueue(label: "com.personal.jarvis.audio-session")
     private var speechQueue: [String] = []
     private var speechQueueTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var isConnecting = false
 
     func autoConnectIfSaved() async {
         guard !serverAddress.isEmpty else {
+            connectionStatus = "Add your Mac’s Tailscale address in Settings"
             await prepareWhisperOnLaunch()
             return
         }
@@ -256,12 +260,17 @@ final class JARVISModel: ObservableObject {
     }
 
     func connect() async {
+        guard !isConnecting else { return }
         guard let base = normalizedBaseURL else {
+            connectionStatus = "Enter your Mac’s HTTPS Tailscale address"
             settingsStatus = "Enter your Mac’s HTTPS Tailscale address."
             return
         }
+        isConnecting = true
         isBusy = true
+        connectionStatus = "Connecting to JARVIS…"
         defer { isBusy = false }
+        defer { isConnecting = false }
         do {
             var request = URLRequest(url: base.appending(path: "auth-check"))
             request.timeoutInterval = 10
@@ -271,17 +280,51 @@ final class JARVISModel: ObservableObject {
             }
             guard http.statusCode == 200 else {
                 if http.statusCode == 401 {
+                    connectionStatus = "Tailscale authorization failed"
                     throw JARVISError.server("Tailscale did not authorize this device. Confirm both devices are signed into your tailnet.")
                 }
+                connectionStatus = "Mac API unavailable · retrying automatically"
                 throw JARVISError.server("The JARVIS API could not verify the connection (\(http.statusCode)).")
             }
             _ = data
             UserDefaults.standard.set(base.absoluteString, forKey: "jarvis.serverAddress")
             isConnected = true
+            connectionStatus = "Connected through Tailscale"
             settingsStatus = "Connected securely through Tailscale. Whisper and Piper run on this iPhone."
+            reconnectTask?.cancel()
+            reconnectTask = nil
         } catch {
             isConnected = false
-            settingsStatus = error.localizedDescription
+            if connectionStatus != "Tailscale authorization failed" {
+                connectionStatus = "Mac unavailable · retrying automatically"
+                settingsStatus = "\(error.localizedDescription) Retrying automatically."
+                startReconnectLoop()
+            } else {
+                settingsStatus = error.localizedDescription
+            }
+        }
+    }
+
+    private func startReconnectLoop() {
+        guard reconnectTask == nil, !serverAddress.isEmpty else { return }
+        reconnectTask = Task { [weak self] in
+            var delay: Double = 2
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(delay)) }
+                catch { break }
+                guard let self, !Task.isCancelled else { break }
+                await self.connect()
+                if self.isConnected {
+                    await self.prepareVoiceModels()
+                    self.reconnectTask = nil
+                    return
+                }
+                guard self.connectionStatus != "Tailscale authorization failed" else { break }
+                delay = min(delay * 2, 30)
+                self.connectionStatus = "Mac unavailable · retrying in \(Int(delay))s"
+                self.settingsStatus = "Mac API unavailable. Retrying in \(Int(delay)) seconds."
+            }
+            self?.reconnectTask = nil
         }
     }
 
@@ -355,7 +398,13 @@ final class JARVISModel: ObservableObject {
             guard http.statusCode == 200 else {
                 if http.statusCode == 401 {
                     isConnected = false
+                    connectionStatus = "Tailscale authorization failed"
                     throw JARVISError.server("Tailscale could not verify this iPhone. Check that both devices are connected to your tailnet.")
+                }
+                if http.statusCode >= 500 {
+                    isConnected = false
+                    connectionStatus = "Mac API unavailable · retrying automatically"
+                    startReconnectLoop()
                 }
                 throw JARVISError.server("JARVIS returned an error (\(http.statusCode)).")
             }
@@ -376,6 +425,12 @@ final class JARVISModel: ObservableObject {
             await waitForSpeechQueue()
         } catch {
             messages.append(ChatMessage(text: error.localizedDescription, isUser: false))
+            if error is URLError {
+                isConnected = false
+                connectionStatus = "Connection lost · retrying automatically"
+                settingsStatus = "Connection to the Mac was lost. Retrying automatically."
+                startReconnectLoop()
+            }
             orbMode = .ready
             await startWakeWordListeningIfReady()
         }

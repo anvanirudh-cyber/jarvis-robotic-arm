@@ -5,15 +5,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/macos/build/JARVIS.app"
 CONTENTS="$APP/Contents"
 
-zsh "$ROOT/macos/render_icon.sh"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp "$ROOT/macos/Info.plist" "$CONTENTS/Info.plist"
-cp "$ROOT/macos/native-orb.html" "$ROOT/src/static/THINKING_ORBS_LICENSE.txt" \
+cp "$ROOT/macos/Assets/JarvisCircular.png" "$ROOT/macos/Assets/MenuBarIcon.png" \
   "$CONTENTS/Resources/"
-python3 "$ROOT/macos/bundle_orb.py" \
-  "$ROOT/src/static/thinking-orbs-engine.js" \
-  "$ROOT/src/static/thinking-orb.js" \
-  "$CONTENTS/Resources/thinking-orb.bundle.js"
 cp "$ROOT/ios/JARVIS/Assets.xcassets/AppIcon.appiconset/AppIcon.png" \
   "$CONTENTS/Resources/AppIcon.png"
 
@@ -29,13 +24,15 @@ for entry in "16 icon_16x16.png" "32 icon_16x16@2x.png" \
   sips -z "$size" "$size" "$CONTENTS/Resources/AppIcon.png" \
     --out "$ICONSET/$name" >/dev/null
 done
-iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
+python3 "$ROOT/macos/build_icns.py" "$ICONSET" "$CONTENTS/Resources/AppIcon.icns"
 rm -R "$ICONSET"
 
 XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+mkdir -p /private/tmp/jarvis-swift-module-cache
 "$XCODE_DEV/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc" \
+  -module-cache-path /private/tmp/jarvis-swift-module-cache \
   -sdk "$XCODE_DEV/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" \
-  -parse-as-library -O -framework SwiftUI -framework WebKit -framework Security \
+  -parse-as-library -O -framework SwiftUI -framework Security \
   "$ROOT/macos/JARVISMac.swift" -o "$CONTENTS/MacOS/JARVISMac"
 codesign --force --deep --sign - "$APP" >/dev/null
 if [[ "${1:-}" == "--install" ]]; then

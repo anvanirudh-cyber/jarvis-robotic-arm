@@ -21,6 +21,24 @@ class TestAPIRoutes(unittest.TestCase):
         response = self.client.post("/chat", json={"message": "hello"})
         self.assertEqual(response.status_code, 401)
 
+    def test_auth_check_reports_backend_for_authorized_tailnet_user(self):
+        with patch.object(api, "LLM_BACKEND", "mlx"):
+            response = self.client.get(
+                "/auth-check",
+                headers={"Tailscale-User-Login": "test@example.com"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "authorized": True,
+            "service": "JARVIS",
+            "backend": "mlx",
+        })
+
+    def test_auth_check_still_requires_tailnet_header(self):
+        response = self.client.get("/auth-check")
+        self.assertEqual(response.status_code, 401)
+
     def test_api_imports_without_piper_models(self):
         original_is_dir = Path.is_dir
 
