@@ -92,6 +92,6 @@ These values will be refined using Fusion 360 mass properties, engineering calcu
 
 ## 9. Current Project Status
 
-Initial architecture and actuator choices established.
+The initial architecture and actuator choices are established. Early Fusion 360 parts are being developed as separate files, followed by subsystem assemblies and a master assembly. The base plate, bearing race, and yaw deck have been reported saved; the user-created mast is in progress, and the upper arm still needs Fusion confirmation. See [CAD status](cad-status.md).
 
-Detailed CAD design, component-level calculations, and physical validation are pending.
+The complete assemblies, exact hardware interfaces, CAD mass properties, refined calculations, and physical validation are still pending. No physical testing is claimed.

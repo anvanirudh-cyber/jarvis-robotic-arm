@@ -21,18 +21,18 @@ class TestAPIRoutes(unittest.TestCase):
         response = self.client.post("/chat", json={"message": "hello"})
         self.assertEqual(response.status_code, 401)
 
-    def test_auth_check_reports_backend_for_authorized_tailnet_user(self):
-        with patch.object(api, "LLM_BACKEND", "mlx"):
-            response = self.client.get(
-                "/auth-check",
-                headers={"Tailscale-User-Login": "test@example.com"},
-            )
+    def test_auth_check_reports_mlx_for_authorized_tailnet_user(self):
+        response = self.client.get(
+            "/auth-check",
+            headers={"Tailscale-User-Login": "test@example.com"},
+        )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {
             "authorized": True,
             "service": "JARVIS",
             "backend": "mlx",
+            "api_version": 2,
         })
 
     def test_auth_check_still_requires_tailnet_header(self):
@@ -81,37 +81,22 @@ class TestAPIRoutes(unittest.TestCase):
         self.assertEqual(response.json()["response"], "Hi")
         brain.think.assert_called_once_with("hello")
 
-    def test_gmail_status_requires_tailnet_header(self):
-        response = self.client.get("/integrations/gmail/status")
-        self.assertEqual(response.status_code, 401)
+    def test_gmail_oauth_routes_are_removed(self):
+        status = self.client.get("/integrations/gmail/status")
+        connect = self.client.post("/integrations/gmail/connect")
 
-    def test_gmail_status_uses_authorized_route(self):
-        with patch.object(
-            api,
-            "gmail_status",
-            return_value={"state": "not_connected"},
-        ):
-            response = self.client.get(
-                "/integrations/gmail/status",
-                headers={"Tailscale-User-Login": "test@example.com"},
-            )
+        self.assertEqual(status.status_code, 404)
+        self.assertEqual(connect.status_code, 404)
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["state"], "not_connected")
+    def test_default_runtime_registers_apple_search_tools_only(self):
+        names = {
+            definition["function"]["name"]
+            for definition in api.brain.tool_registry.definitions()
+        }
 
-    def test_gmail_connect_uses_authorized_route(self):
-        with patch.object(
-            api,
-            "begin_authorization",
-            return_value={"state": "authorizing"},
-        ):
-            response = self.client.post(
-                "/integrations/gmail/connect",
-                headers={"Tailscale-User-Login": "test@example.com"},
-            )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["state"], "authorizing")
+        self.assertIn("apple_mail_search", names)
+        self.assertIn("apple_notes_search", names)
+        self.assertNotIn("gmail_search", names)
 
 
 if __name__ == "__main__":

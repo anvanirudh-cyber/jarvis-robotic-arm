@@ -1,12 +1,12 @@
 import AVFoundation
 import Combine
 import Foundation
-import Speech
+@preconcurrency import Speech
 import piper_player
 import WhisperKit
 
 enum OrbMode: Equatable {
-    case ready, listening, thinking, speaking
+    case ready, listening, thinking, speaking, error
 }
 
 struct ChatMessage: Identifiable {
@@ -44,6 +44,7 @@ final class JARVISModel: ObservableObject {
     private let audioSessionQueue = DispatchQueue(label: "com.personal.jarvis.audio-session")
     private var speechQueue: [String] = []
     private var speechQueueTask: Task<Void, Never>?
+    private var isResponseInProgress = false
     private var reconnectTask: Task<Void, Never>?
     private var isConnecting = false
 
@@ -256,6 +257,7 @@ final class JARVISModel: ObservableObject {
         case .listening: "JARVIS listening. Tap to finish."
         case .thinking: "JARVIS processing."
         case .speaking: "JARVIS speaking. Tap to stop."
+        case .error: "JARVIS encountered an error. Tap to try again."
         }
     }
 
@@ -371,6 +373,9 @@ final class JARVISModel: ObservableObject {
             }
         case .thinking:
             break
+        case .error:
+            guard isConnected else { alertMessage = "Open Settings and reconnect JARVIS first."; return }
+            Task { await startListening() }
         }
     }
 
@@ -386,6 +391,7 @@ final class JARVISModel: ObservableObject {
         messages.append(ChatMessage(text: text, isUser: true))
         orbMode = .thinking
         isBusy = true
+        isResponseInProgress = true
         defer { isBusy = false }
         do {
             var request = URLRequest(url: base.appending(path: "chat/stream"))
@@ -422,8 +428,14 @@ final class JARVISModel: ObservableObject {
                 if object["error"] != nil { throw JARVISError.server("JARVIS could not process the message.") }
             }
             guard !reply.isEmpty else { throw JARVISError.server("JARVIS returned an empty response.") }
+            isResponseInProgress = false
             await waitForSpeechQueue()
+            if orbMode != .error {
+                orbMode = .ready
+                await startWakeWordListeningIfReady()
+            }
         } catch {
+            isResponseInProgress = false
             messages.append(ChatMessage(text: error.localizedDescription, isUser: false))
             if error is URLError {
                 isConnected = false
@@ -431,8 +443,7 @@ final class JARVISModel: ObservableObject {
                 settingsStatus = "Connection to the Mac was lost. Retrying automatically."
                 startReconnectLoop()
             }
-            orbMode = .ready
-            await startWakeWordListeningIfReady()
+            orbMode = .error
         }
     }
 
@@ -440,14 +451,14 @@ final class JARVISModel: ObservableObject {
         orbMode = .listening
         stopWakeWordListening()
         guard whisperReady else {
-            orbMode = .ready
+            orbMode = .error
             alertMessage = "Open Settings and prepare the on-device voice models first."
             await startWakeWordListeningIfReady()
             return
         }
         let allowed = await microphonePermissionGranted()
         guard allowed else {
-            orbMode = .ready
+            orbMode = .error
             alertMessage = "Allow microphone access in iPhone Settings to speak to JARVIS."
             await startWakeWordListeningIfReady()
             return
@@ -461,7 +472,7 @@ final class JARVISModel: ObservableObject {
             recorder = audioRecorder
             startSilenceMonitor()
         } catch {
-            orbMode = .ready
+            orbMode = .error
             alertMessage = "Could not start the microphone: \(error.localizedDescription)"
             await startWakeWordListeningIfReady()
         }
@@ -507,9 +518,8 @@ final class JARVISModel: ObservableObject {
             isBusy = false
             await send(text)
         } catch {
-            orbMode = .ready
+            orbMode = .error
             alertMessage = error.localizedDescription
-            await startWakeWordListeningIfReady()
         }
     }
 
@@ -522,11 +532,12 @@ final class JARVISModel: ObservableObject {
     }
 
     private func drainSpeechQueue() async {
-        while !speechQueue.isEmpty {
+        while !speechQueue.isEmpty, orbMode != .error {
             let sentence = speechQueue.removeFirst()
             await speak(sentence)
         }
         speechQueueTask = nil
+        if isResponseInProgress, orbMode != .error { orbMode = .thinking }
     }
 
     private func waitForSpeechQueue() async {
@@ -537,18 +548,18 @@ final class JARVISModel: ObservableObject {
 
     private func speak(_ text: String) async {
         guard piperReady, let piper else {
-            orbMode = .ready
-            await startWakeWordListeningIfReady()
+            orbMode = .error
             return
         }
         do {
-            orbMode = .speaking
-            try await piper.play(text: text)
+            orbMode = .thinking
+            try await piper.play(text: text) { [weak self] in
+                self?.orbMode = .speaking
+            }
         } catch {
+            orbMode = .error
             alertMessage = "Piper playback failed: \(error.localizedDescription)"
         }
-        orbMode = .ready
-        await startWakeWordListeningIfReady()
     }
 
     private var normalizedBaseURL: URL? {

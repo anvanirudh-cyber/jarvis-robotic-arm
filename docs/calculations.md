@@ -8,6 +8,8 @@ The calculations are intended to guide mechanical design, actuator selection, sp
 
 **Important:** These are preliminary calculations based on estimated component masses and conceptual geometry. They must be updated using Fusion 360 mass properties and actual component specifications before finalizing the design.
 
+The current Fusion work has not supplied verified CAD mass or center-of-gravity results. The mass inputs and outputs below remain estimates/calculations from those estimates; they are not CAD-derived. Some early part geometry and interfaces have since changed. See [CAD status](cad-status.md) for the current model state. Recalculate once the relevant parts and assemblies are confirmed and their material assignments are known.
+
 ## 2. Design Inputs and Assumptions
 
 ### 2.1 Estimated Component Masses

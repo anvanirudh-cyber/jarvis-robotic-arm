@@ -2,9 +2,8 @@ import json
 import logging
 import time
 
-from ollama import Client
-
-from src.config import OLLAMA_HOST, OLLAMA_ROUTER_MODEL
+from src.ai.mlx_adapter import MLXAdapter
+from src.config import MLX_ROUTER_HOST, MLX_ROUTER_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +101,7 @@ Rules:
 
 class MemoryJudge:
     """
-    Uses a small local Ollama model to recommend whether conversation
+    Uses a small local MLX model to recommend whether conversation
     content is worth remembering.
 
     MemoryJudge never writes to MemoryStore and never makes the final
@@ -111,25 +110,11 @@ class MemoryJudge:
 
     def __init__(
         self,
-        model_name=OLLAMA_ROUTER_MODEL,
-        host=None,
-        client=None,
+        model_name=MLX_ROUTER_MODEL,
         adapter=None,
     ):
         self.model_name = model_name
-        self.adapter = adapter
-
-        if client is not None:
-            self.client = client
-        else:
-            configured_host = (
-                host
-                if host is not None
-                else OLLAMA_HOST
-            )
-            self.client = Client(
-                host=configured_host,
-            )
+        self.adapter = adapter or MLXAdapter(model_name, MLX_ROUTER_HOST, num_ctx=2048, max_tokens=80)
 
     def judge(self, conversation):
         """
@@ -214,18 +199,7 @@ class MemoryJudge:
             "additionalProperties": False,
         }
 
-        if self.adapter is not None:
-            content = self.adapter.generate_json(messages, schema, max_tokens=80)
-            response = None
-        else:
-            response = self.client.chat(
-                model=self.model_name,
-                messages=messages,
-                format=schema,
-                think=False,
-                options={"num_ctx": 2048, "num_predict": 80},
-            )
-            content = response.message.content if response and response.message else ""
+        content = self.adapter.generate_json(messages, schema, max_tokens=80)
 
         elapsed_ms = (
             time.perf_counter() - start

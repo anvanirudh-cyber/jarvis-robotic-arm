@@ -58,11 +58,11 @@ public final class PiperPlayer: @unchecked Sendable {
     }
 
 #if canImport(AVFoundation)
-    public func play(text: String) async throws {
+    public func play(text: String, onPlaybackStart: @MainActor @Sendable () -> Void = {}) async throws {
         let path = String.temporaryPath(extesnion: "wav")
         await piper.synthesize(text, toFileAtPath: path)
         let playerItem = AVPlayerItem(url: URL(fileURLWithPath: path))
-        try await playItemAsync(playerItem)
+        try await playItemAsync(playerItem, onPlaybackStart: onPlaybackStart)
         try FileManager.default.removeItem(atPath: path)
     }   
     
@@ -99,7 +99,7 @@ public final class PiperPlayer: @unchecked Sendable {
 private extension PiperPlayer {
 #if canImport(AVFoundation)
     @MainActor
-    func playItemAsync(_ item: AVPlayerItem) async throws {
+    func playItemAsync(_ item: AVPlayerItem, onPlaybackStart: @MainActor @Sendable () -> Void = {}) async throws {
         await stopAndCancel()
         player = AVPlayer()
         var observerEnd: Any?
@@ -125,6 +125,7 @@ private extension PiperPlayer {
             })
 
             player.replaceCurrentItem(with: item)
+            onPlaybackStart()
             player.play()
         }
 

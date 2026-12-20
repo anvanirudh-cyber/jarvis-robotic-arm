@@ -16,7 +16,7 @@ from src.memory.memory_store import (
 
 
 class FakeMemoryJudge:
-    """Deterministic judge used to test the lifecycle without Ollama."""
+    """Deterministic judge used to test the lifecycle without inference."""
 
     def __init__(self, recommendation):
         self.recommendation = recommendation

@@ -8,8 +8,8 @@ import re
 from src.ai.ai_response import AIResponse
 from src.ai.tool_router import ToolRouter
 from src.ai.tool_request_builder import ToolRequestBuilder
+from src.capabilities.apple_apps_capability import AppleAppsCapability
 from src.capabilities.calculator_capability import CalculatorCapability
-from src.capabilities.gmail_capability import GmailCapability
 from src.capabilities.capability_registry import CapabilityRegistry
 from src.capabilities.time_capability import TimeCapability
 from src.capabilities.weather_capability import WeatherCapability
@@ -63,10 +63,10 @@ class Brain:
         self.tool_request_builder = tool_request_builder or ToolRequestBuilder()
         self.tool_executor = tool_executor or ToolExecutor(tool_registry)
         self.capabilities = capabilities or CapabilityRegistry([
+            AppleAppsCapability(),
             CalculatorCapability(),
             WeatherCapability(self.follow_up_resolver),
             TimeCapability(),
-            GmailCapability(),
         ])
         self.memory_handler = memory_handler or MemoryHandler(
             memory_manager,
@@ -323,7 +323,7 @@ class Brain:
                     "brain_total_ms": self._elapsed(brain_start),
                     "context_prep_ms": 0.0,
                     "router_ms": route_result.get("latency_ms", 0.0),
-                    "ollama_ms": 0.0,
+                    "model_ms": 0.0,
                     "tool_ms": round(tool_ms, 2),
                     "finalization_ms": 0.0,
                     "final_llm_ms": 0.0,
@@ -339,19 +339,19 @@ class Brain:
         brain_start,
         think=False,
     ):
-        ollama_start = time.perf_counter()
+        model_start = time.perf_counter()
         if think:
             response = self.conversation.reply(message, context=memory_context, think=True)
         else:
             response = self.conversation.reply(message, context=memory_context)
-        ollama_ms = (time.perf_counter() - ollama_start) * 1000
+        model_ms = (time.perf_counter() - model_start) * 1000
 
         if not response.tool_calls:
             self.context.advance_unchanged(context_snapshot)
             return self._attach_timings(
                 response,
                 brain_start,
-                ollama_ms=ollama_ms,
+                model_ms=model_ms,
             )
 
         results = []
@@ -359,9 +359,11 @@ class Brain:
         tool_start = time.perf_counter()
 
         for tool_call in response.tool_calls:
-            tool_name = tool_call.function.name
+            function = tool_call["function"] if isinstance(tool_call, dict) else tool_call.function
+            tool_name = function["name"] if isinstance(function, dict) else function.name
+            raw_arguments = function["arguments"] if isinstance(function, dict) else function.arguments
             arguments, argument_error = self.tool_executor.normalize_arguments(
-                tool_call.function.arguments,
+                raw_arguments,
             )
             call_start = time.perf_counter()
             result = (
@@ -401,7 +403,7 @@ class Brain:
                     metadata=response.metadata,
                 ),
                 brain_start,
-                ollama_ms=ollama_ms,
+                model_ms=model_ms,
                 tool_ms=tool_ms,
                 tool_timings=tool_timings,
             )
@@ -417,7 +419,7 @@ class Brain:
         return self._attach_timings(
             final_response,
             brain_start,
-            ollama_ms=ollama_ms,
+            model_ms=model_ms,
             tool_ms=tool_ms,
             final_llm_ms=final_llm_ms,
             tool_timings=tool_timings,
@@ -448,7 +450,7 @@ class Brain:
         response,
         brain_start,
         *,
-        ollama_ms=0.0,
+        model_ms=0.0,
         tool_ms=0.0,
         final_llm_ms=0.0,
         tool_timings=None,
@@ -457,7 +459,7 @@ class Brain:
         timing = {
             "brain_total_ms": self._elapsed(brain_start),
             "context_prep_ms": 0.0,
-            "ollama_ms": round(ollama_ms, 2),
+            "model_ms": round(model_ms, 2),
             "tool_ms": round(tool_ms, 2),
             "finalization_ms": round(final_llm_ms, 2),
             "final_llm_ms": round(final_llm_ms, 2),

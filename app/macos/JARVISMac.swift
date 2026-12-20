@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
+import Darwin
 
 private let localAPI = URL(string: "http://127.0.0.1:8000")!
-private let ollamaRoot = URL(string: "http://127.0.0.1:11434")!
-private let primaryModel = "qwen3.5:4b"
-private let routerModel = "qwen3.5:0.8b"
-private let circularArtwork: NSImage = {
-    guard let url = Bundle.main.url(forResource: "JarvisCircular", withExtension: "png"),
-          let image = NSImage(contentsOf: url) else { return NSImage(size: NSSize(width: 290, height: 235)) }
+private let appLogo: NSImage = {
+    guard let url = Bundle.main.url(forResource: "AppIcon", withExtension: "png"),
+          let image = NSImage(contentsOf: url) else { return NSImage(size: NSSize(width: 48, height: 48)) }
     return image
 }()
 private let menuBarIcon: NSImage = {
@@ -50,34 +48,10 @@ struct JARVISMacApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("JARVIS", id: "main") {
-            JARVISDesktopView(services: services)
-                .frame(minWidth: 420, minHeight: 620)
-                .preferredColorScheme(.dark)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .commands {
-            CommandGroup(replacing: .newItem) {}
-            JARVISWindowCommands()
-        }
-
         Window("JARVIS Settings", id: "settings") {
             SettingsPanel(services: services)
                 .frame(width: 540, height: 470)
                 .background(Color(nsColor: .windowBackgroundColor))
-        }
-    }
-}
-
-private struct JARVISWindowCommands: Commands {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some Commands {
-        CommandGroup(after: .windowList) {
-            Button("Show JARVIS") {
-                JARVISWindowFocus.open("main", title: "JARVIS", using: openWindow)
-            }
-                .keyboardShortcut("0", modifiers: .command)
         }
     }
 }
@@ -97,6 +71,7 @@ private enum JARVISWindowFocus {
             }
         }
     }
+
 }
 
 private struct JARVISMenuBarPopover: View {
@@ -106,11 +81,12 @@ private struct JARVISMenuBarPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.tint)
-                    .frame(width: 28, height: 28)
-                    .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                Image(nsImage: appLogo)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 46, height: 46)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("JARVIS")
@@ -125,6 +101,8 @@ private struct JARVISMenuBarPopover: View {
                 ServiceStateBadge(state: services.displayState)
             }
             .padding(.bottom, 14)
+            .animation(.smooth(duration: 0.2), value: services.displayState)
+            .animation(.smooth(duration: 0.2), value: services.statusMessage)
 
             VStack(spacing: 0) {
                 MenuBarServiceStatus(title: "AI backend", detail: services.modelStatus,
@@ -136,46 +114,60 @@ private struct JARVISMenuBarPopover: View {
             }
             .padding(.vertical, 4)
 
-            HStack(spacing: 8) {
-                Button {
-                    Task { await services.start() }
-                } label: {
-                    Label("Start", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
+            Button {
+                Task {
+                    if services.canStop {
+                        await services.stop()
+                    } else if services.canStart {
+                        await services.start()
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!services.canStart)
-
-                Button {
-                    Task { await services.stop() }
-                } label: {
-                    Label("Stop", systemImage: "stop.fill")
-                        .frame(maxWidth: .infinity)
+            } label: {
+                HStack(spacing: 7) {
+                    if services.isStopping || services.isStarting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: services.canStop ? "stop.fill" : "play.fill")
+                    }
+                    Text(services.isStopping ? "Stopping…" : services.isStarting ? "Starting…" : services.canStop ? "Stop" : "Start")
                 }
-                .buttonStyle(.bordered)
-                .disabled(!services.canStop)
+                .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.bordered)
+            .jarvisPressFeedback()
+            .disabled(!services.canStop && !services.canStart)
+            .animation(.smooth(duration: 0.2), value: services.isStopping)
+            .animation(.smooth(duration: 0.2), value: services.isStarting)
             .padding(.top, 12)
 
             HStack(spacing: 8) {
                 Button {
-                    JARVISWindowFocus.open("settings", title: "JARVIS Settings", using: openWindow)
+                    let isOpen = NSApp.windows.contains { $0.title == "JARVIS Settings" && $0.isVisible }
+                    withAnimation(.smooth(duration: 0.34)) { services.isSettingsOpen = !isOpen }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(110))
+                        if isOpen {
+                            NSApp.windows.first { $0.title == "JARVIS Settings" && $0.isVisible }?.close()
+                        } else {
+                            JARVISWindowFocus.open("settings", title: "JARVIS Settings", using: openWindow)
+                        }
+                    }
                 } label: {
-                    Label("Settings", systemImage: "gearshape")
+                    Text("Settings")
                 }
                 .buttonStyle(.plain)
+                .jarvisPressFeedback()
+                .onHover { isHovering in
+                    if isHovering { NSCursor.pointingHand.set() }
+                    else { NSCursor.arrow.set() }
+                }
 
                 Spacer()
 
-                Button {
-                    JARVISWindowFocus.open("main", title: "JARVIS", using: openWindow)
-                } label: {
-                    Label("Open JARVIS", systemImage: "arrow.up.right.square")
-                }
-                .buttonStyle(.plain)
             }
             .font(.system(size: 11, weight: .medium))
             .padding(.top, 12)
+            .animation(.smooth(duration: 0.2), value: services.displayState)
         }
         .padding(16)
         .frame(width: 330)
@@ -210,6 +202,7 @@ private struct MenuBarServiceStatus: View {
                 .frame(width: 7, height: 7)
         }
         .padding(.vertical, 7)
+        .animation(.smooth(duration: 0.2), value: detail)
     }
 }
 
@@ -284,37 +277,37 @@ final class JARVISServices: ObservableObject {
     @Published var apiStatus = "Waiting"
     @Published var modelStatus = "Waiting"
     @Published var tailnetStatus = "Waiting"
-    @Published var titleStatus = "Tap JARVIS to start"
+    @Published var titleStatus = "Starting JARVIS services…"
     @Published var isRunning = false
     @Published var isStarting = false
     @Published var isStopping = false
     @Published var hasError = false
     @Published var projectPath: String
-    @Published var gmailStatus = "Start JARVIS to connect"
+    @Published var isSettingsOpen = false
 
     private var apiProcess: Process?
-    private var ollamaProcess: Process?
     private var mlxProcesses: [Process] = []
     private var serveProcess: Process?
-    private var startedOllama = false
-    private var warmedModel = false
     private var tailnetIdentity = ""
     private var stopRequested = false
+    private var piperProvisioningWarning: String?
     private var processLogHandles: [String: FileHandle] = [:]
-
-    private var llmBackend: String {
-        UserDefaults.standard.string(forKey: "jarvisLLMBackend")?.lowercased() == "ollama"
-            ? "ollama"
-            : "mlx"
-    }
+    private var restartControlFD: Int32 = -1
+    private var restartControlSource: DispatchSourceRead?
 
     private var hasOwnedServices: Bool {
-        apiProcess != nil || ollamaProcess != nil || serveProcess != nil || warmedModel || !mlxProcesses.isEmpty
+        apiProcess != nil || serveProcess != nil || !mlxProcesses.isEmpty
     }
 
     init() {
         projectPath = UserDefaults.standard.string(forKey: "jarvisProjectPath")
             ?? Self.detectProjectPath()
+        startRestartControlSocket()
+    }
+
+    deinit {
+        restartControlSource?.cancel()
+        if restartControlFD >= 0 { Darwin.close(restartControlFD) }
     }
 
     private static func detectProjectPath() -> String {
@@ -461,11 +454,6 @@ final class JARVISServices: ObservableObject {
         processLogHandles.removeAll()
     }
 
-    func toggle() async {
-        guard !isStarting, !isStopping else { return }
-        if isRunning || hasOwnedServices { await stop() } else { await start() }
-    }
-
     func start() async {
         guard canStart else { return }
         stopRequested = false
@@ -485,24 +473,21 @@ final class JARVISServices: ObservableObject {
 
         guard await startTailscaleClient() else { hasError = !stopRequested; return }
         guard !stopRequested else { return }
-        if llmBackend == "mlx" {
-            let mlxLaunched = await launchMLXBackend(python: python)
-            guard !stopRequested else { return }
-            guard await startAPI(python: python, root: root) else { hasError = !stopRequested; return }
-            guard !stopRequested else { return }
-            guard await startTailnetServe() else { hasError = !stopRequested; return }
-            guard !stopRequested else { return }
-            guard mlxLaunched else { hasError = true; return }
-            guard await waitForMLXModels() else { hasError = !stopRequested; return }
-        } else {
-            guard await startOllamaIfNeeded() else { hasError = !stopRequested; return }
-            guard !stopRequested else { return }
-            guard await warmPrimaryModel() else { hasError = !stopRequested; return }
-            guard !stopRequested else { return }
-            guard await startAPI(python: python, root: root) else { hasError = !stopRequested; return }
-            guard !stopRequested else { return }
-            guard await startTailnetServe() else { hasError = !stopRequested; return }
-        }
+        let mlxLaunched = await launchMLXBackend(python: python)
+        guard !stopRequested else { return }
+        let piperProvisioner = root.appendingPathComponent("scripts/provision_piper_model.sh")
+        let piperResult = await run(piperProvisioner.path, [])
+        piperProvisioningWarning = piperResult.status == 0
+            ? nil
+            : (piperResult.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Provisioning script exited with status \(piperResult.status)."
+                : piperResult.output.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !stopRequested else { return }
+        guard await startAPI(python: python, root: root) else { hasError = !stopRequested; return }
+        guard !stopRequested else { return }
+        guard await startTailnetServe() else { hasError = !stopRequested; return }
+        guard mlxLaunched else { hasError = true; return }
+        guard await waitForMLXModels() else { hasError = !stopRequested; return }
         guard !stopRequested else { return }
 
         isRunning = true
@@ -518,14 +503,11 @@ final class JARVISServices: ObservableObject {
         isStopping = true
         titleStatus = "Stopping JARVIS services…"
 
-        if warmedModel {
-            await unloadPrimaryModel()
-            warmedModel = false
-        }
-        let processes = [serveProcess, apiProcess, ollamaProcess].compactMap { $0 } + mlxProcesses
-        for process in processes where process.isRunning { process.terminate() }
+        let appProcesses = [serveProcess, apiProcess].compactMap { $0 } + mlxProcesses
+        for process in appProcesses where process.isRunning { process.terminate() }
         while isStarting { try? await Task.sleep(for: .milliseconds(100)) }
 
+        let processes = [serveProcess, apiProcess].compactMap { $0 } + mlxProcesses
         for process in processes where process.isRunning { process.terminate() }
         while processes.contains(where: \.isRunning) {
             try? await Task.sleep(for: .milliseconds(100))
@@ -535,8 +517,6 @@ final class JARVISServices: ObservableObject {
         serveProcess = nil
         apiProcess = nil
         mlxProcesses.removeAll()
-        ollamaProcess = nil
-        startedOllama = false
         tailnetStatus = "Off"
         apiStatus = "Off"
         modelStatus = "Off"
@@ -544,6 +524,112 @@ final class JARVISServices: ObservableObject {
         hasError = false
         titleStatus = "JARVIS is off"
         isStopping = false
+    }
+
+    private func restartManagedAPI() async -> Bool {
+        guard !isStarting, !isStopping, let process = apiProcess, !tailnetIdentity.isEmpty else { return false }
+        isStarting = true
+        apiStatus = "Restarting local API…"
+        titleStatus = "Restarting local API…"
+        defer { isStarting = false }
+        if process.isRunning { process.terminate() }
+        for _ in 0..<100 {
+            if !process.isRunning { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard !process.isRunning else {
+            apiStatus = "API did not stop"
+            return false
+        }
+        apiProcess = nil
+        try? processLogHandles.removeValue(forKey: "api.log")?.close()
+        let root = URL(fileURLWithPath: projectPath).standardizedFileURL
+        let python = root.appendingPathComponent(".venv/bin/python")
+        let started = await startAPI(python: python, root: root)
+        if started { titleStatus = isRunning ? "JARVIS is online" : titleStatus }
+        else { hasError = true }
+        return started
+    }
+
+    private func startRestartControlSocket() {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("JARVIS", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: support.path)
+        } catch { return }
+        let path = support.appendingPathComponent("control.sock").path
+        let listener = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard listener >= 0 else { return }
+        let probe = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard probe >= 0 else { Darwin.close(listener); return }
+        var existing = sockaddr_un()
+        existing.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        existing.sun_family = sa_family_t(AF_UNIX)
+        _ = path.withCString { source in strlcpy(&existing.sun_path.0, source, MemoryLayout.size(ofValue: existing.sun_path)) }
+        let existingConnection = withUnsafePointer(to: &existing) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(probe, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        let probeError = errno
+        Darwin.close(probe)
+        if existingConnection == 0 { Darwin.close(listener); return }
+        if probeError == ECONNREFUSED || probeError == ENOENT {
+            var info = stat()
+            if lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFSOCK,
+               info.st_uid == getuid() { _ = unlink(path) }
+        } else { Darwin.close(listener); return }
+        var address = sockaddr_un()
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8CString)
+        guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { Darwin.close(listener); return }
+        _ = path.withCString { source in strlcpy(&address.sun_path.0, source, MemoryLayout.size(ofValue: address.sun_path)) }
+        let bindResult = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bindResult == 0, Darwin.listen(listener, 4) == 0 else {
+            Darwin.close(listener)
+            return
+        }
+        _ = Darwin.chmod(path, 0o600)
+        restartControlFD = listener
+        let source = DispatchSource.makeReadSource(fileDescriptor: listener, queue: .global(qos: .utility))
+        source.setEventHandler { [weak self] in
+            var peer = sockaddr_storage()
+            var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            let client = withUnsafeMutablePointer(to: &peer) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.accept(listener, $0, &length) }
+            }
+            guard client >= 0 else { return }
+            var euid: uid_t = 0
+            var egid: gid_t = 0
+            guard getpeereid(client, &euid, &egid) == 0, euid == getuid() else {
+                Darwin.close(client)
+                return
+            }
+            var request = [UInt8](repeating: 0, count: 64)
+            let count = Darwin.recv(client, &request, request.count, 0)
+            guard count > 0, String(bytes: request[..<count], encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) == "restart-api" else {
+                Darwin.close(client)
+                return
+            }
+            var noSignal: Int32 = 1
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout.size(ofValue: noSignal)))
+            Task { @MainActor [weak self] in
+                let ok = await self?.restartManagedAPI() ?? false
+                let response = Array((ok ? "OK\n" : "ERROR\n").utf8)
+                _ = response.withUnsafeBytes { Darwin.write(client, $0.baseAddress, $0.count) }
+                Darwin.close(client)
+            }
+        }
+        source.setCancelHandler { unlink(path) }
+        restartControlSource = source
+        source.resume()
     }
 
     func saveSettings() async {
@@ -560,126 +646,6 @@ final class JARVISServices: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose JARVIS Folder"
         if panel.runModal() == .OK, let url = panel.url { projectPath = url.path }
-    }
-
-    func refreshGmailStatus() async {
-        guard !tailnetIdentity.isEmpty else { gmailStatus = "Start JARVIS first"; return }
-        guard let data = await gmailRequest("integrations/gmail/status", method: "GET"),
-              let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            gmailStatus = "Could not check Gmail status"
-            return
-        }
-        gmailStatus = result["message"] as? String ?? "Gmail status unavailable"
-    }
-
-    func connectGmail() async {
-        guard isRunning, !tailnetIdentity.isEmpty else { gmailStatus = "Start JARVIS first"; return }
-        guard let data = await gmailRequest("integrations/gmail/connect", method: "POST"),
-              let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            gmailStatus = "Could not start Google sign-in"
-            return
-        }
-        gmailStatus = result["message"] as? String ?? "Google sign-in started"
-    }
-
-    private func gmailRequest(_ path: String, method: String) async -> Data? {
-        var request = URLRequest(url: localAPI.appendingPathComponent(path))
-        request.httpMethod = method
-        request.setValue(tailnetIdentity, forHTTPHeaderField: "Tailscale-User-Login")
-        request.timeoutInterval = 10
-        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
-        return data
-    }
-
-    private func startOllamaIfNeeded() async -> Bool {
-        modelStatus = "Starting Ollama…"
-        if await ollamaIsReady() {
-            modelStatus = "Ollama is ready"
-            warmOllamaModelsInBackground()
-            return true
-        }
-        guard let executable = ["/opt/homebrew/bin/ollama", "/usr/local/bin/ollama"]
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            modelStatus = "Ollama isn’t installed"
-            titleStatus = "Install Ollama, then try again"
-            return false
-        }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["serve"]
-        var environment = ProcessInfo.processInfo.environment
-        environment["OLLAMA_HOST"] = "127.0.0.1:11434"
-        environment["OLLAMA_MAX_LOADED_MODELS"] = "2"
-        environment["OLLAMA_FLASH_ATTENTION"] = "1"
-        environment["OLLAMA_KV_CACHE_TYPE"] = "q8_0"
-        process.environment = environment
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do { try process.run(); ollamaProcess = process; startedOllama = true }
-        catch {
-            modelStatus = "Couldn’t start Ollama"
-            titleStatus = error.localizedDescription
-            return false
-        }
-        for _ in 0..<30 {
-            if stopRequested { return false }
-            if await ollamaIsReady() {
-                modelStatus = "Ollama is ready"
-                warmOllamaModelsInBackground()
-                return true
-            }
-            try? await Task.sleep(for: .seconds(1))
-        }
-        modelStatus = "Ollama didn’t start"
-        titleStatus = "Check that Ollama is installed and available"
-        return false
-    }
-
-    private func warmPrimaryModel() async -> Bool {
-        modelStatus = "Loading JARVIS AI model…"
-        let wasLoaded = await modelIsLoaded()
-        do {
-            var request = URLRequest(url: ollamaRoot.appendingPathComponent("api/generate"))
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.timeoutInterval = 600
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "model": primaryModel, "prompt": "", "stream": false
-            ])
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                let detail = String(data: data, encoding: .utf8) ?? ""
-                modelStatus = "Couldn’t load the JARVIS model"
-                titleStatus = detail.contains("not found") ? "The configured Ollama model isn’t installed" : "Ollama couldn’t load the configured model"
-                return false
-            }
-            warmedModel = !wasLoaded
-            modelStatus = "JARVIS AI model is loaded"
-            return true
-        } catch {
-            modelStatus = "Couldn’t load the JARVIS model"
-            titleStatus = error.localizedDescription
-            return false
-        }
-    }
-
-    private func warmOllamaModelsInBackground() {
-        for model in [routerModel, primaryModel] {
-            Task.detached(priority: .utility) {
-                await self.warmModel(url: ollamaRoot.appendingPathComponent("api/generate"), body: [
-                    "model": model, "prompt": "", "stream": false,
-                    "options": ["num_predict": 1]
-                ])
-            }
-        }
-    }
-
-    private func warmModel(url: URL, body: [String: Any]) async {
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        _ = try? await URLSession.shared.data(for: request)
     }
 
     private func launchMLXBackend(python: URL) async -> Bool {
@@ -794,16 +760,6 @@ final class JARVISServices: ObservableObject {
         return "Inference timed out after 180 seconds. Last error: \(lastError)"
     }
 
-    private func unloadPrimaryModel() async {
-        var request = URLRequest(url: ollamaRoot.appendingPathComponent("api/generate"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "model": primaryModel, "prompt": "", "stream": false
-        ])
-        _ = try? await URLSession.shared.data(for: request)
-    }
-
     private func startTailscaleClient() async -> Bool {
         tailnetStatus = "Starting Tailscale…"
         guard let executable = tailscaleExecutable else {
@@ -892,7 +848,7 @@ final class JARVISServices: ObservableObject {
                 titleStatus = "Quit the older JARVIS app, then reopen this version"
                 return false
             }
-            if await apiHasGmailRoutes(tailnetUser), await apiUsesBackend(llmBackend, user: tailnetUser) {
+            if await apiHasCurrentVersion(tailnetUser) {
                 apiStatus = "Local API is ready"
                 return true
             }
@@ -916,10 +872,14 @@ final class JARVISServices: ObservableObject {
         process.currentDirectoryURL = root
         var environment = ProcessInfo.processInfo.environment
         environment["JARVIS_TAILSCALE_USER"] = tailnetUser
-        environment["JARVIS_LLM_BACKEND"] = llmBackend
         process.environment = environment
         do {
             try attachLogs(to: process, named: "api.log")
+            if let piperProvisioningWarning {
+                try processLogHandles["api.log"]?.write(contentsOf: Data(
+                    "Piper model provisioning failed; starting API without Piper voice files: \(piperProvisioningWarning)\n".utf8
+                ))
+            }
             try process.run()
             apiProcess = process
         }
@@ -942,14 +902,9 @@ final class JARVISServices: ObservableObject {
                     titleStatus = "Restart JARVIS and confirm Tailscale is connected"
                     return false
                 }
-                guard await apiHasGmailRoutes(tailnetUser) else {
-                    apiStatus = "API integration check failed"
+                guard await apiHasCurrentVersion(tailnetUser) else {
+                    apiStatus = "API version check failed"
                     titleStatus = "Restart JARVIS and check its project folder"
-                    return false
-                }
-                guard await apiUsesBackend(llmBackend, user: tailnetUser) else {
-                    apiStatus = "API backend check failed"
-                    titleStatus = "Restart JARVIS to apply the selected AI backend"
                     return false
                 }
                 apiStatus = "Local API is ready"
@@ -1047,22 +1002,14 @@ final class JARVISServices: ObservableObject {
         return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
-    private func apiUsesBackend(_ backend: String, user: String) async -> Bool {
+    private func apiHasCurrentVersion(_ user: String) async -> Bool {
         var request = URLRequest(url: localAPI.appendingPathComponent("auth-check"))
         request.timeoutInterval = 3
         request.setValue(user, forHTTPHeaderField: "Tailscale-User-Login")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return result["backend"] as? String == backend
-    }
-
-    private func apiHasGmailRoutes(_ user: String) async -> Bool {
-        var request = URLRequest(url: localAPI.appendingPathComponent("integrations/gmail/status"))
-        request.timeoutInterval = 3
-        request.setValue(user, forHTTPHeaderField: "Tailscale-User-Login")
-        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-        return (response as? HTTPURLResponse)?.statusCode == 200
+        return result["authorized"] as? Bool == true && result["api_version"] as? Int == 2
     }
 
     private func stopOutdatedAPI(root: URL) async -> Bool {
@@ -1096,174 +1043,47 @@ final class JARVISServices: ObservableObject {
         await tailnetStatusSnapshot(using: executable).login
     }
 
-    private func ollamaIsReady() async -> Bool {
-        guard let (_, response) = try? await URLSession.shared.data(from: ollamaRoot.appendingPathComponent("api/tags")) else { return false }
-        return (response as? HTTPURLResponse)?.statusCode == 200
-    }
-
-    private func modelIsLoaded() async -> Bool {
-        guard let (data, _) = try? await URLSession.shared.data(from: ollamaRoot.appendingPathComponent("api/ps")),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let models = object["models"] as? [[String: Any]] else { return false }
-        return models.contains { ($0["name"] as? String) == primaryModel || ($0["model"] as? String) == primaryModel }
-    }
-
 }
 
-private struct JARVISDesktopView: View {
-    @ObservedObject var services: JARVISServices
-    @Environment(\.openWindow) private var openWindow
+private struct JARVISPressFeedback: ViewModifier {
+    @GestureState private var isPressed = false
 
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let height = geometry.size.height
-            let artworkWidth = min(380, max(150, min(width * 0.70, height * 0.35)))
-            let artworkHeight = artworkWidth * circularArtwork.size.height / circularArtwork.size.width
-            let contentInset = max(18, min(width * 0.06, 48))
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
-
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("JARVIS")
-                            .font(.system(size: 19, weight: .semibold, design: .rounded))
-                            .tracking(2.5)
-                        Text("LOCAL ASSISTANT")
-                            .font(.system(size: 9, weight: .medium))
-                            .tracking(1.5)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    ServiceStateBadge(state: services.displayState)
-                    Button {
-                        JARVISWindowFocus.open("settings", title: "JARVIS Settings", using: openWindow)
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 14, weight: .medium))
-                            .frame(width: 32, height: 32)
-                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
-                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.09), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .help("JARVIS settings")
-                }
-                .padding(.horizontal, contentInset)
-                .padding(.top, 18)
-
-                VStack(spacing: 20) {
-                    ZStack {
-                        Image(nsImage: circularArtwork)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: artworkWidth, height: artworkHeight)
-                            .contentShape(Circle())
-                            .onTapGesture { Task { await services.toggle() } }
-                            .accessibilityLabel(services.isRunning ? "Stop JARVIS" : "Start JARVIS")
-                        if services.isStarting || services.isStopping {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(.white.opacity(0.8))
-                                .offset(y: artworkHeight * 0.5)
-                                .accessibilityLabel(services.isStarting ? "Starting services" : "Stopping services")
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-
-                    VStack(spacing: 5) {
-                        Text(services.statusMessage)
-                            .font(.system(size: 15, weight: .medium, design: .rounded))
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.primary)
-                        if services.isStarting || services.isStopping {
-                            Text(services.isStarting ? "Starting local services" : "Stopping local services")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: 560)
-
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        ServiceStatusCard(title: "AI model", detail: services.modelStatus,
-                            state: services.displayState(for: services.modelStatus), symbol: "cpu")
-                        ServiceStatusCard(title: "Local API", detail: services.apiStatus,
-                            state: services.displayState(for: services.apiStatus), symbol: "server.rack")
-                        ServiceStatusCard(title: "Tailscale", detail: services.tailnetStatus,
-                            state: services.displayState(for: services.tailnetStatus), symbol: "point.3.connected.trianglepath.dotted")
-                    }
-                    .frame(maxWidth: 760)
-                    .frame(maxWidth: .infinity, alignment: .center)
-
-                    Button {
-                        Task { if services.canStop { await services.stop() } else { await services.start() } }
-                    } label: {
-                        Label(services.isStarting ? "Starting…" : (services.isStopping ? "Stopping…" : (services.canStop ? "Stop JARVIS" : "Start JARVIS")),
-                              systemImage: services.canStop ? "stop.fill" : "play.fill")
-                            .frame(minWidth: 140)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(services.isStarting || services.isStopping || (!services.canStart && !services.canStop))
-                    .padding(.top, 1)
-                }
-                .padding(.horizontal, contentInset)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            }
-            .background(Color.black.ignoresSafeArea())
-        }
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isPressed ? 0.975 : 1)
+            .animation(.smooth(duration: 0.16), value: isPressed)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($isPressed) { _, state, _ in state = true }
+            )
     }
 }
 
-private struct ServiceStatusCard: View {
-    let title: String
-    let detail: String
-    let state: ServiceDisplayState
-    let symbol: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 7) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(state.tint)
-                Text(title).font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 3)
-                Circle().fill(state.tint).frame(width: 6, height: 6)
-            }
-            Text(detail)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 1))
-    }
+private extension View {
+    func jarvisPressFeedback() -> some View { modifier(JARVISPressFeedback()) }
 }
 
 private struct SettingsPanel: View {
     @ObservedObject var services: JARVISServices
     @Environment(\.dismiss) private var dismiss
+    @State private var isSaving = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Settings").font(.system(size: 20, weight: .semibold))
-                    Text("Configure your local JARVIS setup")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Settings").font(.system(size: 20, weight: .semibold))
+                        Text("Configure your local JARVIS setup")
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                        .jarvisPressFeedback()
                 }
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
 
-            Form {
-                Section("Project") {
+                GroupBox("Project") {
                     HStack(spacing: 12) {
                         Text(services.projectPath)
                             .font(.system(size: 11, design: .monospaced))
@@ -1271,42 +1091,64 @@ private struct SettingsPanel: View {
                             .textSelection(.enabled)
                         Spacer(minLength: 4)
                         Button("Choose…", action: services.chooseProjectFolder)
+                            .jarvisPressFeedback()
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                Section("iPhone connection") {
-                    Label("Private through Tailscale", systemImage: "lock.shield")
-                        .font(.system(size: 12, weight: .medium))
-                    Text("Your Tailscale account authenticates the iPhone. No API key is stored on either device.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Section("Gmail · read only") {
-                    HStack {
-                        Text(services.gmailStatus)
+                GroupBox("iPhone connection") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Private through Tailscale", systemImage: "lock.shield")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("Your Tailscale account authenticates the iPhone. No API key is stored on either device.")
                             .font(.system(size: 11)).foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                        Spacer()
-                        Button("Check") { Task { await services.refreshGmailStatus() } }
-                        Button("Connect") { Task { await services.connectGmail() } }
-                            .disabled(!services.isRunning)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Email content is processed by the local JARVIS model. Save a Google Desktop OAuth client JSON at ~/Library/Application Support/JARVIS/gmail-oauth-client.json.")
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }
-            .formStyle(.grouped)
 
-            HStack {
-                Spacer()
-                Button("Save") { Task { await services.saveSettings(); dismiss() } }
+                GroupBox("Apple Mail & Notes") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Read-only local search", systemImage: "lock.shield")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("First search asks for Automation access. Allow JARVIS under System Settings → Privacy & Security → Automation.")
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                HStack {
+                    Spacer()
+                    Button {
+                        Task {
+                            isSaving = true
+                            await services.saveSettings()
+                            isSaving = false
+                            dismiss()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isSaving { ProgressView().controlSize(.small) }
+                            Text(isSaving ? "Saving…" : "Save")
+                        }
+                    }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(services.isStarting || services.isStopping)
+                    .disabled(isSaving || services.isStarting || services.isStopping)
+                    .jarvisPressFeedback()
+                }
             }
             .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 438, alignment: .topLeading)
+            .contentShape(Rectangle())
         }
-        .onAppear { Task { await services.refreshGmailStatus() } }
+        .scrollIndicators(.visible)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor).contentShape(Rectangle()))
+        .animation(.smooth(duration: 0.2), value: isSaving)
+        .onAppear {
+            services.isSettingsOpen = true
+        }
+        .onDisappear { services.isSettingsOpen = false }
     }
 }

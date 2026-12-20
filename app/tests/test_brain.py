@@ -69,6 +69,20 @@ class TestBrain(unittest.TestCase):
 
         self.conversation.reply.assert_called_once()
 
+    def test_executes_adapter_tool_call_dictionary(self):
+        self.calculator.execute.return_value = {"result": 4}
+        self.conversation.reply.return_value = AIResponse(
+            text="",
+            tool_calls=[
+                {"function": {"name": "calculator", "arguments": {"expression": "2+2"}}}
+            ],
+            metadata={"response_time_ms": 10},
+        )
+
+        self.brain.think("2+2")
+
+        self.calculator.execute.assert_called_once_with({"expression": "2+2"})
+
     def test_router_failure_falls_back_to_conversation(self):
         self.tool_router.select.side_effect = RuntimeError(
             "router unavailable"

@@ -12,19 +12,12 @@ from src.memory.memory_judge import (
 class TestMemoryJudge(unittest.TestCase):
 
     def _response(self, payload):
-        response = Mock()
-        response.message = Mock()
-        response.message.content = json.dumps(
-            payload
-        )
-        response.eval_count = 10
-        response.prompt_eval_count = 20
-        return response
+        return json.dumps(payload)
 
     def test_recommends_temporary_memory(self):
         client = Mock()
 
-        client.chat.return_value = self._response(
+        client.generate_json.return_value = self._response(
             {
                 "worth_remembering": True,
                 "suggested_type": MEMORY_TYPE_TEMPORARY,
@@ -40,7 +33,7 @@ class TestMemoryJudge(unittest.TestCase):
         )
 
         judge = MemoryJudge(
-            client=client,
+            adapter=client,
         )
 
         result = judge.judge(
@@ -63,19 +56,15 @@ class TestMemoryJudge(unittest.TestCase):
             "User is currently looking for a home.",
         )
 
-        client.chat.assert_called_once()
+        client.generate_json.assert_called_once()
 
-        call = client.chat.call_args
+        call = client.generate_json.call_args
 
-        self.assertEqual(
-            call.kwargs["think"],
-            False,
-        )
 
     def test_recommends_permanent_memory_without_retention(self):
         client = Mock()
 
-        client.chat.return_value = self._response(
+        client.generate_json.return_value = self._response(
             {
                 "worth_remembering": True,
                 "suggested_type": MEMORY_TYPE_PERMANENT,
@@ -90,7 +79,7 @@ class TestMemoryJudge(unittest.TestCase):
         )
 
         judge = MemoryJudge(
-            client=client,
+            adapter=client,
         )
 
         result = judge.judge(
@@ -111,7 +100,7 @@ class TestMemoryJudge(unittest.TestCase):
     def test_rejects_unimportant_conversation(self):
         client = Mock()
 
-        client.chat.return_value = self._response(
+        client.generate_json.return_value = self._response(
             {
                 "worth_remembering": False,
                 "suggested_type": None,
@@ -124,7 +113,7 @@ class TestMemoryJudge(unittest.TestCase):
         )
 
         judge = MemoryJudge(
-            client=client,
+            adapter=client,
         )
 
         result = judge.judge(
@@ -145,7 +134,7 @@ class TestMemoryJudge(unittest.TestCase):
     def test_accepts_conversation_message_list(self):
         client = Mock()
 
-        client.chat.return_value = self._response(
+        client.generate_json.return_value = self._response(
             {
                 "worth_remembering": True,
                 "suggested_type": MEMORY_TYPE_TEMPORARY,
@@ -160,7 +149,7 @@ class TestMemoryJudge(unittest.TestCase):
         )
 
         judge = MemoryJudge(
-            client=client,
+            adapter=client,
         )
 
         result = judge.judge(
@@ -184,9 +173,9 @@ class TestMemoryJudge(unittest.TestCase):
             result["worth_remembering"]
         )
 
-        call = client.chat.call_args
+        call = client.generate_json.call_args
 
-        messages = call.kwargs["messages"]
+        messages = call.args[0]
 
         self.assertEqual(
             messages[0]["role"],
@@ -204,7 +193,7 @@ class TestMemoryJudge(unittest.TestCase):
 
     def test_rejects_empty_conversation(self):
         judge = MemoryJudge(
-            client=Mock()
+            adapter=Mock()
         )
 
         with self.assertRaises(
@@ -215,7 +204,7 @@ class TestMemoryJudge(unittest.TestCase):
     def test_rejects_invalid_memory_type(self):
         client = Mock()
 
-        client.chat.return_value = self._response(
+        client.generate_json.return_value = self._response(
             {
                 "worth_remembering": True,
                 "suggested_type": "invalid",
@@ -226,7 +215,7 @@ class TestMemoryJudge(unittest.TestCase):
         )
 
         judge = MemoryJudge(
-            client=client,
+            adapter=client,
         )
 
         with self.assertRaises(
@@ -239,7 +228,7 @@ class TestMemoryJudge(unittest.TestCase):
     def test_rejects_permanent_memory_with_retention(self):
         client = Mock()
 
-        client.chat.return_value = self._response(
+        client.generate_json.return_value = self._response(
             {
                 "worth_remembering": True,
                 "suggested_type": MEMORY_TYPE_PERMANENT,
@@ -250,7 +239,7 @@ class TestMemoryJudge(unittest.TestCase):
         )
 
         judge = MemoryJudge(
-            client=client,
+            adapter=client,
         )
 
         with self.assertRaises(
@@ -263,7 +252,7 @@ class TestMemoryJudge(unittest.TestCase):
     def test_rejects_temporary_memory_without_retention(self):
         client = Mock()
 
-        client.chat.return_value = self._response(
+        client.generate_json.return_value = self._response(
             {
                 "worth_remembering": True,
                 "suggested_type": MEMORY_TYPE_TEMPORARY,
@@ -274,7 +263,7 @@ class TestMemoryJudge(unittest.TestCase):
         )
 
         judge = MemoryJudge(
-            client=client,
+            adapter=client,
         )
 
         with self.assertRaises(
@@ -287,7 +276,7 @@ class TestMemoryJudge(unittest.TestCase):
     def test_judge_does_not_write_to_memory_store(self):
         client = Mock()
 
-        client.chat.return_value = self._response(
+        client.generate_json.return_value = self._response(
             {
                 "worth_remembering": True,
                 "suggested_type": MEMORY_TYPE_TEMPORARY,
@@ -298,7 +287,7 @@ class TestMemoryJudge(unittest.TestCase):
         )
 
         judge = MemoryJudge(
-            client=client,
+            adapter=client,
         )
 
         result = judge.judge(

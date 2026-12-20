@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from src.config import OLLAMA_HOST, OLLAMA_ROUTER_MODEL
+from src.config import MLX_ROUTER_MODEL
 from src.ai.tool_router import (
     ROUTES,
     ToolRouter,
@@ -33,15 +33,19 @@ class FakeClient:
         self.calls.append(kwargs)
         return FakeResponse(self.content)
 
+    def generate_json(self, messages, schema, max_tokens=None):
+        self.calls.append({"messages": messages, "schema": schema, "max_tokens": max_tokens})
+        return self.content
+
 
 class TestToolRouter(unittest.TestCase):
 
     def test_default_configuration_uses_jarvis_router_settings(self):
-        with patch("src.ai.tool_router.Client") as client:
+        with patch("src.ai.tool_router.MLXAdapter") as client:
             router = ToolRouter()
 
-        self.assertEqual(router.model_name, OLLAMA_ROUTER_MODEL)
-        client.assert_called_once_with(host=OLLAMA_HOST)
+        self.assertEqual(router.model_name, MLX_ROUTER_MODEL)
+        client.assert_called_once_with(MLX_ROUTER_MODEL, "http://127.0.0.1:11437/v1", num_ctx=2048, max_tokens=80)
 
     def test_weather(self):
         client = FakeClient(
@@ -54,7 +58,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         result = router.select(
@@ -77,7 +81,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         result = router.select(
@@ -100,7 +104,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         result = router.select(
@@ -123,14 +127,13 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         result = router.select(
             "What is the capital of Tennessee?"
         )
 
-        self.assertFalse(client.calls[0]["think"])
 
         self.assertEqual(
             result["route"],
@@ -139,9 +142,8 @@ class TestToolRouter(unittest.TestCase):
 
     def test_deep_classification_keeps_router_thinking_disabled(self):
         client = FakeClient(json.dumps({"route": "deep"}))
-        router = ToolRouter(model_name="qwen3.5:0.8b", client=client)
+        router = ToolRouter(model_name=MLX_ROUTER_MODEL, adapter=client)
         self.assertEqual(router.select("Debug and redesign this complex system")["route"], "deep")
-        self.assertFalse(client.calls[0]["think"])
 
     def test_explanation_is_none(self):
         client = FakeClient(
@@ -154,7 +156,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         result = router.select(
@@ -177,7 +179,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         result = router.select(
@@ -215,7 +217,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         result = router.select(
@@ -253,7 +255,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         router.select(
@@ -294,14 +296,14 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         router.select(
             "Hello"
         )
 
-        schema = client.calls[0]["format"]
+        schema = client.calls[0]["schema"]
 
         self.assertEqual(
             list(
@@ -328,7 +330,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         with self.assertRaises(
@@ -345,7 +347,7 @@ class TestToolRouter(unittest.TestCase):
 
         router = ToolRouter(
             model_name="test",
-            client=client,
+            adapter=client,
         )
 
         with self.assertRaises(

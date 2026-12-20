@@ -1,15 +1,14 @@
 import json
 import logging
 
-from ollama import Client
-
-from src.config import OLLAMA_HOST, OLLAMA_ROUTER_MODEL
+from src.ai.mlx_adapter import MLXAdapter
+from src.config import MLX_ROUTER_HOST, MLX_ROUTER_MODEL
 
 
 logger = logging.getLogger(__name__)
 
 
-MEMORY_DECISION_MODEL = OLLAMA_ROUTER_MODEL
+MEMORY_DECISION_MODEL = MLX_ROUTER_MODEL
 
 RETENTION_OPTIONS = (
     "none",
@@ -128,23 +127,11 @@ class MemoryDecision:
     def __init__(
         self,
         model_name=MEMORY_DECISION_MODEL,
-        host=None,
-        client=None,
+        adapter=None,
     ):
         self.model_name = model_name
 
-        if client is not None:
-            self.client = client
-        else:
-            configured_host = (
-                host
-                if host is not None
-                else OLLAMA_HOST
-            )
-
-            self.client = Client(
-                host=configured_host
-            )
+        self.adapter = adapter or MLXAdapter(model_name, MLX_ROUTER_HOST, num_ctx=2048, max_tokens=80)
 
     def decide(self, message):
         """
@@ -173,9 +160,18 @@ class MemoryDecision:
                 "Memory decision message cannot be empty."
             )
 
-        response = self.client.chat(
-            model=self.model_name,
-            messages=[
+        schema = {
+            "type": "object",
+            "properties": {
+                "should_remember": {"type": "boolean"},
+                "importance": {"type": "string", "enum": ["low", "medium", "high"]},
+                "retention": {"type": "string", "enum": list(RETENTION_OPTIONS)},
+            },
+            "required": ["should_remember", "importance", "retention"],
+            "additionalProperties": False,
+        }
+        content = self.adapter.generate_json(
+            [
                 {
                     "role": "system",
                     "content": MEMORY_DECISION_SYSTEM_PROMPT,
@@ -185,41 +181,9 @@ class MemoryDecision:
                     "content": message,
                 },
             ],
-            format={
-                "type": "object",
-                "properties": {
-                    "should_remember": {
-                        "type": "boolean",
-                    },
-                    "importance": {
-                        "type": "string",
-                        "enum": [
-                            "low",
-                            "medium",
-                            "high",
-                        ],
-                    },
-                    "retention": {
-                        "type": "string",
-                        "enum": list(
-                            RETENTION_OPTIONS
-                        ),
-                    },
-                },
-                "required": [
-                    "should_remember",
-                    "importance",
-                    "retention",
-                ],
-                "additionalProperties": False,
-            },
-            think=False,
+            schema,
+            max_tokens=80,
         )
-
-        content = ""
-
-        if response and response.message:
-            content = response.message.content
 
         try:
             result = json.loads(content)

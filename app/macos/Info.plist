@@ -11,6 +11,7 @@
 	<key>CFBundleShortVersionString</key><string>1.0</string>
 	<key>CFBundleVersion</key><string>1</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
+	<key>NSAppleEventsUsageDescription</key><string>JARVIS uses Apple Events to search Apple Mail and Apple Notes when you ask. Searches are read-only and return a limited number of matching items.</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>

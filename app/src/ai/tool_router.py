@@ -2,15 +2,14 @@ import json
 import logging
 import time
 
-from ollama import Client
-
-from src.config import LLM_BACKEND, MLX_ROUTER_MODEL, OLLAMA_HOST, OLLAMA_ROUTER_MODEL
+from src.ai.mlx_adapter import MLXAdapter
+from src.config import MLX_ROUTER_HOST, MLX_ROUTER_MODEL
 
 
 logger = logging.getLogger(__name__)
 
 
-DEFAULT_ROUTER_MODEL = OLLAMA_ROUTER_MODEL
+DEFAULT_ROUTER_MODEL = MLX_ROUTER_MODEL
 
 ROUTES = (
     "none",
@@ -109,22 +108,10 @@ class ToolRouter:
     def __init__(
         self,
         model_name=DEFAULT_ROUTER_MODEL,
-        host=None,
-        client=None,
         adapter=None,
     ):
-        self.model_name = MLX_ROUTER_MODEL if adapter is not None and LLM_BACKEND == "mlx" else model_name
-        self.adapter = adapter
-
-        if client is not None:
-            self.client = client
-        else:
-            configured_host = (
-                host
-                if host is not None
-                else OLLAMA_HOST
-            )
-            self.client = Client(host=configured_host)
+        self.model_name = model_name
+        self.adapter = adapter or MLXAdapter(model_name, MLX_ROUTER_HOST, num_ctx=2048, max_tokens=80)
 
     def select(
         self,
@@ -226,18 +213,8 @@ class ToolRouter:
             "additionalProperties": False,
         }
 
-        if self.adapter is not None:
-            content = self.adapter.generate_json(messages, schema, max_tokens=80)
-            response = None
-        else:
-            response = self.client.chat(
-                model=self.model_name,
-                messages=messages,
-                format=schema,
-                think=False,
-                options={"num_ctx": 2048, "num_predict": 80},
-            )
-            content = response.message.content if response and response.message else ""
+        content = self.adapter.generate_json(messages, schema, max_tokens=80)
+        response = None
 
         elapsed_ms = (
             time.perf_counter() - start

@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 import tempfile
 import threading
@@ -14,6 +16,34 @@ from src.memory.memory_store import MemoryStore
 
 
 class TestConcurrency(unittest.TestCase):
+    def test_concurrent_memory_store_initialization(self):
+        worker_count = 8
+        barrier = threading.Barrier(worker_count)
+
+        with tempfile.TemporaryDirectory() as directory:
+            file_path = Path(directory) / "nested" / "memories.json"
+
+            def initialize_store():
+                barrier.wait(timeout=2)
+                return MemoryStore(file_path)
+
+            with ThreadPoolExecutor(max_workers=worker_count) as executor:
+                futures = [
+                    executor.submit(initialize_store)
+                    for _ in range(worker_count)
+                ]
+                stores = [future.result(timeout=2) for future in futures]
+
+            self.assertTrue(file_path.is_file())
+            self.assertEqual(
+                json.loads(file_path.read_text(encoding="utf-8")),
+                [],
+            )
+            self.assertEqual(
+                [store.all() for store in stores],
+                [[]] * worker_count,
+            )
+
     def test_cleanup_and_save_are_serialized(self):
         with tempfile.TemporaryDirectory() as directory:
             store = MemoryStore(Path(directory) / "memories.json")

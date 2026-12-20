@@ -37,15 +37,13 @@ func bitmap(width: Int, height: Int) -> NSBitmapImageRep {
 }
 
 let mark = image(at: markURL)
+let circuitLogo = image(at: macAssets.appendingPathComponent("JARVISCircuitLogo.png"))
 let icon = bitmap(width: 1024, height: 1024)
 NSGraphicsContext.saveGraphicsState()
 let iconContext = NSGraphicsContext(bitmapImageRep: icon)!
 NSGraphicsContext.current = iconContext
 iconContext.imageInterpolation = .high
-iconContext.cgContext.translateBy(x: 512, y: 512)
-iconContext.cgContext.scaleBy(x: 1.23, y: 1.23)
-iconContext.cgContext.translateBy(x: -512, y: -512)
-iconContext.cgContext.draw(mark, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
+iconContext.cgContext.draw(circuitLogo, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
 NSGraphicsContext.restoreGraphicsState()
 try writePNG(icon, to: iconURL)
 
@@ -119,7 +117,6 @@ let cleanContext = CGContext(data: cleanPixels, width: crop.width, height: crop.
 let circularBitmap = NSBitmapImageRep(cgImage: cleanContext.makeImage()!)
 let circularAssetURL = circularSet.appendingPathComponent("JarvisCircular.png")
 try writePNG(circularBitmap, to: circularAssetURL)
-try writePNG(circularBitmap, to: macAssets.appendingPathComponent("JarvisCircular.png"))
 try Data("""
 {
   "images" : [
@@ -129,4 +126,4 @@ try Data("""
 }
 """.utf8).write(to: circularSet.appendingPathComponent("Contents.json"))
 cleanPixels.deallocate()
-print("Prepared 1024px app icon, monochrome menu bar template, and circular wordmark artwork.")
+print("Prepared 1024px app icon, monochrome menu bar template, and iOS circular wordmark artwork.")

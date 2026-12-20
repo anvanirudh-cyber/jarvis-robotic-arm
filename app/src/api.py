@@ -1,4 +1,5 @@
 
+import logging
 import os
 import secrets
 import threading
@@ -10,9 +11,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from src.config import LLM_BACKEND
 from src.runtime import build_brain
-from src.integrations.gmail_oauth import begin_authorization, status as gmail_status
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="JARVIS API")
 
@@ -63,16 +64,6 @@ def chat_interface():
     return FileResponse(CHAT_UI_FILE)
 
 
-@app.get("/integrations/gmail/status")
-def gmail_connection_status(_: None = Depends(require_tailnet_user)):
-    return gmail_status()
-
-
-@app.post("/integrations/gmail/connect")
-def gmail_connect(_: None = Depends(require_tailnet_user)):
-    return begin_authorization()
-
-
 @app.get("/health")
 def health_check():
     return {"status": "ok", "service": "JARVIS"}
@@ -81,7 +72,7 @@ def health_check():
 @app.get("/auth-check")
 def auth_check(_: None = Depends(require_tailnet_user)):
     """Verify the requester's Tailscale identity without starting a chat request."""
-    return {"authorized": True, "service": "JARVIS", "backend": LLM_BACKEND}
+    return {"authorized": True, "service": "JARVIS", "backend": "mlx", "api_version": 2}
 
 
 @app.post("/chat", response_model=MessageResponse)
@@ -104,6 +95,7 @@ def chat(
             response_time_ms=result.metadata.get("response_time_ms"),
         )
     except Exception:
+        logger.exception("Chat request failed")
         raise HTTPException(
             status_code=500,
             detail="JARVIS could not process the message.",

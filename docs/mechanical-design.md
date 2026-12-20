@@ -232,6 +232,8 @@ The CAD model should be used to evaluate:
 
 Fusion 360 mass properties should be used to refine the preliminary torque and spring calculations.
 
+CAD workflow and the dimensions currently reported in Fusion are tracked in [CAD status](cad-status.md). Each part is intended to have its own Fusion file, with subsystem assemblies created before integration into a master assembly. Dimensions there are preliminary unless identified as user-confirmed.
+
 ## 12. Current Design Status
 
 | Subsystem | Status |
@@ -244,7 +246,9 @@ Fusion 360 mass properties should be used to refine the preliminary torque and s
 | Spring counterbalance | Concept established; calculations pending |
 | Wrist and phone holder | Concept established |
 | Bearings and shafts | Selection pending |
-| Detailed CAD | Pending |
+| Individual CAD parts | In progress; see [CAD status](cad-status.md) |
+| Subsystem and master assemblies | Pending |
+| CAD mass properties | Pending |
 | Physical prototype | Not started |
 
 All dimensions and component choices in this document are preliminary unless explicitly identified as measured values. The design is not yet physically validated.

@@ -7,10 +7,9 @@ CONTENTS="$APP/Contents"
 
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp "$ROOT/macos/Info.plist" "$CONTENTS/Info.plist"
-cp "$ROOT/macos/Assets/JarvisCircular.png" "$ROOT/macos/Assets/MenuBarIcon.png" \
-  "$CONTENTS/Resources/"
-cp "$ROOT/ios/JARVIS/Assets.xcassets/AppIcon.appiconset/AppIcon.png" \
-  "$CONTENTS/Resources/AppIcon.png"
+cp "$ROOT/macos/Assets/MenuBarIcon.png" "$CONTENTS/Resources/"
+sips -c 900 900 --cropOffset 177 177 "$ROOT/macos/Assets/JARVISCircuitLogo.png" \
+  --out "$CONTENTS/Resources/AppIcon.png" >/dev/null
 
 ICONSET="$CONTENTS/Resources/AppIcon.iconset"
 mkdir -p "$ICONSET"

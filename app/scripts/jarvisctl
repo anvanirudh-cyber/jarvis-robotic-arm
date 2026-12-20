@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Small client for JARVIS's per-user macOS control socket."""
+
+import socket
+import sys
+from pathlib import Path
+
+
+SOCKET_PATH = Path.home() / "Library/Application Support/JARVIS/control.sock"
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if args != ["restart-api"]:
+        print("Usage: jarvisctl restart-api", file=sys.stderr)
+        return 2
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(55)
+            client.connect(str(SOCKET_PATH))
+            client.sendall(b"restart-api\n")
+            response = client.recv(32).decode("ascii", errors="replace").strip()
+    except OSError as exc:
+        print(f"JARVIS control socket unavailable: {exc}", file=sys.stderr)
+        return 1
+    if response != "OK":
+        print("JARVIS API restart failed", file=sys.stderr)
+        return 1
+    print("JARVIS API restarted")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
