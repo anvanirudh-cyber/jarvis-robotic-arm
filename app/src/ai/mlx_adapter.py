@@ -84,7 +84,18 @@ class MLXAdapter:
             kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
         token = _request_context.set((messages, tools))
         try:
-            return self.client.chat.completions.create(**kwargs)
+            try:
+                return self.client.chat.completions.create(**kwargs)
+            except Exception as exc:
+                status = getattr(exc, "status_code", None)
+                status = status if isinstance(status, int) else "unknown"
+                logger.warning(
+                    "MLX request failed: status=%s error_type=%s tool_count=%s",
+                    status,
+                    type(exc).__name__,
+                    len(tools or []),
+                )
+                raise
         finally:
             _request_context.reset(token)
 
@@ -99,7 +110,11 @@ class MLXAdapter:
             function = call.function
             arguments = function.arguments
             if isinstance(arguments, str):
-                arguments = json.loads(arguments)
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError:
+                    logger.warning("MLX response rejected: phase=tool_arguments reason=invalid_json")
+                    raise
             calls.append({
                 "function": {
                     "name": function.name,
@@ -110,12 +125,17 @@ class MLXAdapter:
 
     def generate(self, messages, tools=None, max_tokens=None):
         response = self._create(messages, tools, max_tokens)
-        message = response.choices[0].message
-        return AIResponse(
-            text=message.content or "",
-            metadata={"error": False},
-            tool_calls=self._tool_calls(message),
-        )
+        try:
+            message = response.choices[0].message
+            return AIResponse(
+                text=message.content or "",
+                metadata={"error": False},
+                tool_calls=self._tool_calls(message),
+            )
+        except Exception as exc:
+            if not isinstance(exc, json.JSONDecodeError):
+                logger.warning("MLX response rejected: phase=normalization error_type=%s", type(exc).__name__)
+            raise
 
     def generate_stream(self, messages, tools=None, max_tokens=None):
         response = self._create(messages, tools, max_tokens, stream=True)

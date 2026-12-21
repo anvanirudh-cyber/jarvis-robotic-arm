@@ -1,6 +1,16 @@
 
 import re
 
+from src.ai.tool_router import ToolRouter
+
+
+APP_TOOL_ROUTES = {
+    "apple_mail_search",
+    "apple_notes_search",
+    "apple_messages_search",
+    "whatsapp_database_search",
+}
+
 
 class ToolRequestBuilder:
     """
@@ -19,7 +29,13 @@ class ToolRequestBuilder:
         route,
         message,
         previous_tool=None,
+        arguments=None,
     ):
+        if route in APP_TOOL_ROUTES:
+            app_arguments = self._build_app_arguments(route, message)
+            ToolRouter._validate_app_arguments(route, app_arguments)
+            return {"tool": route, "arguments": app_arguments}
+
         if route in {"none", "deep"}:
             return None
 
@@ -38,6 +54,66 @@ class ToolRequestBuilder:
         raise ValueError(
             f"Unsupported tool route: {route}"
         )
+
+    def _build_app_arguments(self, route, message):
+        text = message.strip().rstrip("?.!")
+        lowered = text.lower()
+        arguments = {}
+        if route in {"apple_mail_search", "apple_notes_search"}:
+            query = re.sub(r"\s+(?:in|on)\s+(?:apple\s+)?(?:mail|notes?)$", "", text, flags=re.I)
+            query = re.sub(r"^(?:please\s+)?(?:find|search|look\s+for|look\s+up)\s+", "", query, flags=re.I)
+            query = re.sub(r"^(?:my\s+)?(?:apple\s+)?(?:mail|notes?)\s+for\s+", "", query, flags=re.I)
+            query = re.sub(r"^(?:the\s+)?(?:latest\s+)?", "", query, flags=re.I)
+            query = re.sub(r"\s+from\s+.+$", "", query, flags=re.I)
+            query = re.sub(r"^(?:my\s+)?(?:apple\s+)?(?:mail|notes?)\s+for\s+", "", query, flags=re.I)
+            recipe = re.fullmatch(r"(?:my\s+)?(recipe|recipes)\s+for\s+(.+)", query, flags=re.I)
+            if recipe:
+                query = f"{recipe.group(2)} {recipe.group(1).lower()}"
+            query = re.sub(r"\s+(?:email|emails|message|messages|note|notes)$", "", query, flags=re.I)
+            if query:
+                if query.lower() not in {"email", "emails", "note", "notes", "mail"}:
+                    arguments["query"] = query
+            if re.search(r"\b(latest|recent)\b", text, re.I):
+                arguments["max_results"] = 3
+            return arguments
+
+        date_matches = re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", text)
+        if date_matches:
+            arguments["start_date"] = date_matches[0]
+            if len(date_matches) > 1:
+                arguments["end_date"] = date_matches[1]
+        if route in {"apple_messages_search", "whatsapp_database_search"}:
+            contact = re.search(r"\b(?:from|with|by)\s+([A-Z][\w'-]*)\b|\b([A-Z][\w'-]*)'s\b", text)
+            if contact:
+                arguments["contact"] = contact.group(1) or contact.group(2)
+            keyword = re.search(r"\b(?:about|mentioning|word|phrase|for)\s+(.+?)(?:\s+(?:after|before|between|from)\s+.*)?$", text, re.I)
+            if keyword:
+                value = keyword.group(1).strip().strip("'\"")
+                value = re.sub(r"\s+from\s+\d{4}-\d{2}-\d{2}.*$", "", value)
+                value = re.sub(r"^the\s+", "", value, flags=re.I)
+                value = re.sub(r"^(?:word|phrase)\s+", "", value, flags=re.I)
+                value = re.sub(r"^(?:[A-Z][\w'-]*'s)\s+", "", value) if route == "whatsapp_database_search" else value
+                if route == "apple_messages_search" and "contact" in arguments:
+                    value = re.sub(
+                        rf"\s+(?:from|with|by)\s+{re.escape(arguments['contact'])}.*$",
+                        "",
+                        value,
+                        flags=re.I,
+                    )
+                if value.lower() in {"a conversation", "conversation"}:
+                    value = ""
+                if route == "whatsapp_database_search" and value.lower() in {
+                    "message", "messages", "chat", "chats", "history",
+                }:
+                    value = ""
+                if value:
+                    arguments["keyword"] = value
+            if "keyword" not in arguments:
+                possessive = re.search(r"\b[A-Z][\w'-]*'s\s+([\w -]+?)(?:\s+from\s+.*)?$", text)
+                if possessive:
+                    arguments["keyword"] = possessive.group(1).strip()
+            return arguments
+        return arguments
 
     # =============================================================
     # Weather

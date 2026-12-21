@@ -17,7 +17,6 @@ from src.tools.calculator_tool import CalculatorTool
 from src.tools.apple_mail_tool import AppleMailSearchTool
 from src.tools.apple_notes_tool import AppleNotesSearchTool
 from src.tools.apple_messages_tool import AppleMessagesSearchTool
-from src.tools.whatsapp_search_tool import WhatsAppSearchTool
 from src.tools.whatsapp_database_search_tool import WhatsAppDatabaseSearchTool
 from src.tools.time_tool import TimeTool
 from src.tools.tool_registry import ToolRegistry
@@ -47,7 +46,6 @@ def build_brain():
     registry.register("apple_mail_search", AppleMailSearchTool())
     registry.register("apple_notes_search", AppleNotesSearchTool())
     registry.register("apple_messages_search", AppleMessagesSearchTool())
-    registry.register("whatsapp_search", WhatsAppSearchTool())
     registry.register("whatsapp_database_search", WhatsAppDatabaseSearchTool())
 
     ai_engine = AIEngine(

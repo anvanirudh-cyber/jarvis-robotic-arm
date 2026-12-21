@@ -3,7 +3,6 @@ class AppleAppsCapability:
         "apple_mail_search",
         "apple_notes_search",
         "apple_messages_search",
-        "whatsapp_search",
         "whatsapp_database_search",
     }
 

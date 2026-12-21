@@ -107,11 +107,13 @@ class Brain:
         previous_tool = self._get_previous_tool()
 
         if route_result["route"] != "none":
-            request = self.tool_request_builder.build(
-                route_result["route"],
-                message,
-                previous_tool=previous_tool,
-            )
+            try:
+                request = self.tool_request_builder.build(
+                    route_result["route"], message, previous_tool=previous_tool,
+                )
+            except ValueError:
+                logger.warning("Tool argument construction failed; using primary model")
+                request = None
             if request is not None:
                 return self._handle_fast_tool_request(
                     request,
@@ -162,9 +164,13 @@ class Brain:
 
         previous_tool = self._get_previous_tool()
         if route_result["route"] != "none":
-            request = self.tool_request_builder.build(
-                route_result["route"], message, previous_tool=previous_tool
-            )
+            try:
+                request = self.tool_request_builder.build(
+                    route_result["route"], message, previous_tool=previous_tool,
+                )
+            except ValueError:
+                logger.warning("Tool argument construction failed; using primary model")
+                request = None
             if request is not None:
                 response = self._handle_fast_tool_request(
                     request, route_result, time.perf_counter()
@@ -257,9 +263,10 @@ class Brain:
                 message,
                 previous_tool=previous_tool,
             )
-        except Exception:
-            logger.exception(
-                "Tool router failed; falling back to normal conversation."
+        except Exception as exc:
+            logger.warning(
+                "Tool router fallback: route=none reason=%s",
+                type(exc).__name__,
             )
             result = {
                 "route": "none",

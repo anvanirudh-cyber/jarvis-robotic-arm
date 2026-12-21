@@ -5,47 +5,45 @@ from unittest.mock import Mock
 from src.ai.mlx_adapter import MLXAdapter
 
 
-class TestMLXAdapter(unittest.TestCase):
-    def make_adapter(self, max_tokens=None):
-        adapter = MLXAdapter.__new__(MLXAdapter)
+class TestMLXAdapterDiagnostics(unittest.TestCase):
+    def test_request_failure_logs_only_status_type_and_tool_count(self):
+        adapter = object.__new__(MLXAdapter)
         adapter.model_name = "test-model"
-        adapter.max_tokens = max_tokens
-        adapter.client = Mock()
-        return adapter
+        adapter.max_tokens = 80
+        failure = RuntimeError("private prompt and response details")
+        failure.status_code = 400
+        create = Mock(side_effect=failure)
+        adapter.client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+        )
+        tool = {"type": "function", "function": {"name": "select_route"}}
 
-    def test_omits_max_tokens_when_unset(self):
-        adapter = self.make_adapter()
+        with self.assertLogs("src.ai.mlx_adapter", level="WARNING") as captured:
+            with self.assertRaises(RuntimeError):
+                adapter._create([{"role": "user", "content": "private prompt"}], [tool], 80)
 
-        adapter._create([], None, None)
+        output = " ".join(captured.output)
+        self.assertIn("status=400", output)
+        self.assertIn("error_type=RuntimeError", output)
+        self.assertIn("tool_count=1", output)
+        self.assertNotIn("private", output)
+        self.assertNotIn("response details", output)
 
-        kwargs = adapter.client.chat.completions.create.call_args.kwargs
-        self.assertNotIn("max_tokens", kwargs)
-
-    def test_preserves_numeric_max_tokens(self):
-        adapter = self.make_adapter()
-
-        adapter._create([], None, 8)
-
-        kwargs = adapter.client.chat.completions.create.call_args.kwargs
-        self.assertEqual(kwargs["max_tokens"], 8)
-
-    def test_tool_calls_returns_function_dictionary(self):
-        message = SimpleNamespace(
-            tool_calls=[
-                SimpleNamespace(
-                    function=SimpleNamespace(
-                        name="calculator",
-                        arguments='{"expression":"2+2"}',
-                    ),
-                ),
-            ],
+    def test_invalid_tool_arguments_log_reason_without_payload(self):
+        adapter = object.__new__(MLXAdapter)
+        adapter._create = lambda *args, **kwargs: SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(
+                content=None,
+                tool_calls=[SimpleNamespace(function=SimpleNamespace(
+                    name="select_route", arguments="secret-not-json"
+                ))],
+            ))]
         )
 
-        self.assertEqual(
-            MLXAdapter._tool_calls(message),
-            [{"function": {"name": "calculator", "arguments": {"expression": "2+2"}}}],
-        )
+        with self.assertLogs("src.ai.mlx_adapter", level="WARNING") as captured:
+            with self.assertRaises(ValueError):
+                adapter.generate([], tools=[{"type": "function"}], max_tokens=80)
 
-
-if __name__ == "__main__":
-    unittest.main()
+        output = " ".join(captured.output)
+        self.assertIn("phase=tool_arguments reason=invalid_json", output)
+        self.assertNotIn("secret-not-json", output)

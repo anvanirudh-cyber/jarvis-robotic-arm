@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import Mock
 
 from src.ai.ai_response import AIResponse
+from src.ai.tool_router import ToolRouter
 from src.brain import Brain
 
 
@@ -20,6 +21,7 @@ class TestBrain(unittest.TestCase):
 
         self.calculator = Mock()
         self.weather = Mock()
+        self.mail = Mock()
 
         self.tool_registry.get.side_effect = (
             lambda name: (
@@ -27,6 +29,8 @@ class TestBrain(unittest.TestCase):
                 if name == "calculator"
                 else self.weather
                 if name == "weather"
+                else self.mail
+                if name == "apple_mail_search"
                 else None
             )
         )
@@ -84,17 +88,36 @@ class TestBrain(unittest.TestCase):
         self.calculator.execute.assert_called_once_with({"expression": "2+2"})
 
     def test_router_failure_falls_back_to_conversation(self):
+        secret = "private-router-error"
         self.tool_router.select.side_effect = RuntimeError(
-            "router unavailable"
+            secret
         )
         self.conversation.reply.return_value = AIResponse(
             text="Hello!",
             metadata={"response_time_ms": 10},
         )
 
-        result = self.brain.think("hello")
+        with self.assertLogs("src.brain", level="WARNING") as captured:
+            result = self.brain.think("hello")
 
         self.assertEqual(result.text, "Hello!")
+        self.conversation.reply.assert_called_once()
+        output = " ".join(captured.output)
+        self.assertIn("route=none", output)
+        self.assertIn("reason=RuntimeError", output)
+        self.assertNotIn(secret, output)
+
+    def test_text_mode_invalid_route_falls_back_to_conversation(self):
+        adapter = Mock()
+        adapter.generate.return_value = AIResponse(text="weather\n", metadata={})
+        self.brain.tool_router = ToolRouter(model_name="test", adapter=adapter, route_mode="text")
+        self.conversation.reply.return_value = AIResponse(text="I can help with that.", metadata={})
+
+        result = self.brain.think("weather")
+
+        self.assertEqual(result.text, "I can help with that.")
+        adapter.generate.assert_called_once()
+        self.assertNotIn("tools", adapter.generate.call_args.kwargs)
         self.conversation.reply.assert_called_once()
 
     def test_fast_router_executes_tool_without_conversation(self):
@@ -109,6 +132,22 @@ class TestBrain(unittest.TestCase):
 
         self.assertEqual(result.text, "4")
         self.calculator.execute.assert_called_once_with({"expression": "2+2"})
+        self.conversation.reply.assert_not_called()
+
+    def test_router_dispatches_mail_directly_with_router_arguments(self):
+        self.tool_registry.get.return_value = self.mail
+        self.tool_router.select.return_value = {
+            "route": "apple_mail_search",
+            "arguments": {"query": "invoice", "max_results": 3},
+            "latency_ms": 1,
+            "metadata": {},
+        }
+        self.mail.execute.return_value = {"summary": "One matching email."}
+
+        result = self.brain.think("Find invoice in Mail")
+
+        self.assertEqual(result.text, "One matching email.")
+        self.mail.execute.assert_called_once_with({"query": "invoice"})
         self.conversation.reply.assert_not_called()
 
     # =========================================================

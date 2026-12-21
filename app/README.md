@@ -91,7 +91,6 @@ For example, ask JARVIS to find a message by sender or subject, or search Notes 
 
 ## WhatsApp search
 
-The `whatsapp_search` tool uses bounded macOS Accessibility queries. It lists only identified search controls and conversation-name elements. Message retrieval requires the exact name of the already-open conversation and returns only visible messages containing the query, up to 10 results. It does not open conversations or return a full accessibility tree.
 
 The separate `whatsapp_database_search` tool searches local WhatsApp Desktop history with read-only SQLite access. Filter by contact, keyword, or inclusive `YYYY-MM-DD` dates. It scans at most 2,000 candidate messages per request and returns at most 10 results, with each message limited to 1,200 characters. macOS file access must allow JARVIS to read WhatsApp's shared container. The tool does not send messages or read attachments.
 
@@ -100,3 +99,15 @@ The separate `whatsapp_database_search` tool searches local WhatsApp Desktop his
 Keep Tailscale connected on both devices. On first setup, open JARVIS Settings on the iPhone, enter the Mac’s HTTPS Tailscale Serve hostname (for example, `https://mac-name.your-tailnet.ts.net`), and tap **Connect**. The address is saved for later launches. The iPhone checks `/auth-check`; no API key is stored on either device. The iPhone retries temporary connection failures with a backoff and shows the connection state beneath **JARVIS**.
 
 Verify that the Mac app reports **Local API is ready** and **Private Tailscale route is active**. The iPhone should show **Connected through Tailscale**. You can also open the Serve address followed by `/health` in Safari; it should return `{"status":"ok","service":"JARVIS"}`. Piper voice files are served by the API and voice processing stays on the iPhone.
+
+## Tool routing and benchmark
+
+JARVIS uses text mode as its only supported tool routing mode. The router selects one exact route label, then the tool request builder validates and extracts any route-specific arguments.
+
+With the local MLX router running, run the labeled 45-prompt text-mode benchmark from `app/`:
+
+```sh
+.venv/bin/python benchmarks/tool_router_benchmark.py
+```
+
+The benchmark reports route accuracy, argument accuracy, fallback causes, and latency.

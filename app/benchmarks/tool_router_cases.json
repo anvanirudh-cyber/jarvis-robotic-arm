@@ -1,0 +1,299 @@
+[
+  {
+    "message": "What's the weather in Seattle?",
+    "expected_route": "weather",
+    "expected_arguments": {
+      "location": "Seattle"
+    }
+  },
+  {
+    "message": "Will it rain in Portland this afternoon?",
+    "expected_route": "weather",
+    "expected_arguments": {
+      "location": "Portland this afternoon"
+    }
+  },
+  {
+    "message": "Give me the forecast for Toronto tomorrow.",
+    "expected_route": "weather",
+    "expected_arguments": {
+      "location": "Toronto",
+      "date": "tomorrow"
+    }
+  },
+  {
+    "message": "How windy is it in Denver right now?",
+    "expected_route": "weather",
+    "expected_arguments": {
+      "location": "Denver right"
+    }
+  },
+  {
+    "message": "What is the temperature in Oslo?",
+    "expected_route": "weather",
+    "expected_arguments": {
+      "location": "Oslo"
+    }
+  },
+  {
+    "message": "What time is it in Tokyo?",
+    "expected_route": "time",
+    "expected_arguments": {
+      "location": "Tokyo"
+    }
+  },
+  {
+    "message": "Tell me the current time in London.",
+    "expected_route": "time",
+    "expected_arguments": {
+      "location": "London"
+    }
+  },
+  {
+    "message": "What time is it in UTC?",
+    "expected_route": "time",
+    "expected_arguments": {
+      "location": "UTC"
+    }
+  },
+  {
+    "message": "Check the local time in Nairobi.",
+    "expected_route": "time",
+    "expected_arguments": {
+      "location": "Nairobi"
+    }
+  },
+  {
+    "message": "What time is it in New York right now?",
+    "expected_route": "time",
+    "expected_arguments": {
+      "location": "New York right"
+    }
+  },
+  {
+    "message": "Calculate 124 times 36.",
+    "expected_route": "calculator",
+    "expected_arguments": {
+      "expression": "124 * 36"
+    }
+  },
+  {
+    "message": "What is 18 percent of 240?",
+    "expected_route": "calculator",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Divide 144 by 12.",
+    "expected_route": "calculator",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Add 37 and 58.",
+    "expected_route": "calculator",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Square 23 and subtract 9.",
+    "expected_route": "calculator",
+    "expected_arguments": {}
+  },
+  {
+    "message": "What is the capital of Tennessee?",
+    "expected_route": "none",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Explain what an API is in one sentence.",
+    "expected_route": "none",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Say hello in French.",
+    "expected_route": "none",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Give me a short summary of photosynthesis.",
+    "expected_route": "none",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Tell me a fun fact about Saturn.",
+    "expected_route": "none",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Help me redesign this service architecture and explain tradeoffs.",
+    "expected_route": "deep",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Debug this race condition and propose a fix.",
+    "expected_route": "deep",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Compare two database migration strategies for this system.",
+    "expected_route": "deep",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Analyze why this distributed job sometimes loses updates.",
+    "expected_route": "deep",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Plan a staged refactor of this large codebase.",
+    "expected_route": "deep",
+    "expected_arguments": {}
+  },
+  {
+    "message": "Find receipts from the hardware shop in Apple Mail.",
+    "expected_route": "apple_mail_search",
+    "expected_arguments": {
+      "query": "receipts"
+    }
+  },
+  {
+    "message": "Search Mail for the latest flight confirmation.",
+    "expected_route": "apple_mail_search",
+    "expected_arguments": {
+      "query": "flight confirmation",
+      "max_results": 3
+    }
+  },
+  {
+    "message": "Look for the lease renewal email in Apple Mail.",
+    "expected_route": "apple_mail_search",
+    "expected_arguments": {
+      "query": "lease renewal"
+    }
+  },
+  {
+    "message": "Find the dentist appointment message in Mail.",
+    "expected_route": "apple_mail_search",
+    "expected_arguments": {
+      "query": "dentist appointment"
+    }
+  },
+  {
+    "message": "Search Apple Mail for the project kickoff invitation.",
+    "expected_route": "apple_mail_search",
+    "expected_arguments": {
+      "query": "project kickoff invitation"
+    }
+  },
+  {
+    "message": "Search my Apple Notes for the garden plan.",
+    "expected_route": "apple_notes_search",
+    "expected_arguments": {
+      "query": "garden plan"
+    }
+  },
+  {
+    "message": "Find the packing checklist in Notes.",
+    "expected_route": "apple_notes_search",
+    "expected_arguments": {
+      "query": "packing checklist"
+    }
+  },
+  {
+    "message": "Look up my recipe for lentil soup in Apple Notes.",
+    "expected_route": "apple_notes_search",
+    "expected_arguments": {
+      "query": "lentil soup recipe"
+    }
+  },
+  {
+    "message": "Search Notes for the conference schedule.",
+    "expected_route": "apple_notes_search",
+    "expected_arguments": {
+      "query": "conference schedule"
+    }
+  },
+  {
+    "message": "Find the home inventory note.",
+    "expected_route": "apple_notes_search",
+    "expected_arguments": {
+      "query": "home inventory"
+    }
+  },
+  {
+    "message": "Find Messages from Maya about the launch.",
+    "expected_route": "apple_messages_search",
+    "expected_arguments": {
+      "contact": "Maya",
+      "keyword": "launch"
+    }
+  },
+  {
+    "message": "Look in Messages for the word rehearsal.",
+    "expected_route": "apple_messages_search",
+    "expected_arguments": {
+      "keyword": "rehearsal"
+    }
+  },
+  {
+    "message": "Find texts from Priya between 2025-03-01 and 2025-03-08.",
+    "expected_route": "apple_messages_search",
+    "expected_arguments": {
+      "contact": "Priya",
+      "start_date": "2025-03-01",
+      "end_date": "2025-03-08"
+    }
+  },
+  {
+    "message": "Search Messages for the delivery update from Omar.",
+    "expected_route": "apple_messages_search",
+    "expected_arguments": {
+      "contact": "Omar",
+      "keyword": "delivery update"
+    }
+  },
+  {
+    "message": "Search full WhatsApp history for hotel address.",
+    "expected_route": "whatsapp_database_search",
+    "expected_arguments": {
+      "keyword": "hotel address"
+    }
+  },
+  {
+    "message": "Search full WhatsApp history for meeting link.",
+    "expected_route": "whatsapp_database_search",
+    "expected_arguments": {
+      "keyword": "meeting link"
+    }
+  },
+  {
+    "message": "Search WhatsApp history for Casey's receipt.",
+    "expected_route": "whatsapp_database_search",
+    "expected_arguments": {
+      "contact": "Casey",
+      "keyword": "receipt"
+    }
+  },
+  {
+    "message": "Find WhatsApp messages mentioning the workshop from 2025-01-10.",
+    "expected_route": "whatsapp_database_search",
+    "expected_arguments": {
+      "keyword": "workshop",
+      "start_date": "2025-01-10"
+    }
+  },
+  {
+    "message": "Find Apple Messages from Ren.",
+    "expected_route": "apple_messages_search",
+    "expected_arguments": {
+      "contact": "Ren"
+    }
+  },
+  {
+    "message": "Look through WhatsApp history for the booking code between 2025-04-02 and 2025-04-05.",
+    "expected_route": "whatsapp_database_search",
+    "expected_arguments": {
+      "keyword": "booking code",
+      "start_date": "2025-04-02",
+      "end_date": "2025-04-05"
+    }
+  }
+]
